@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
@@ -46,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,7 +72,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -83,6 +87,13 @@ import app.ufuk.tv.ui.theme.UfukColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private data class EmbeddedTrackItem(
+    val group: TrackGroup,
+    val trackIndex: Int,
+    val label: String,
+    val selected: Boolean
+)
+
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
@@ -94,7 +105,7 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
 
     var currentArgs by remember { mutableStateOf(initialArgs) }
-    var activeBaseUrl by remember { mutableStateOf("") }
+    var reloadNonce by remember { mutableIntStateOf(0) }
     var showControls by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
@@ -103,7 +114,9 @@ fun PlayerScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
 
-    // VOD Source/Mirror & Subtitle dialogs
+    // Embedded HLS/Media tracks + VOD Source/Mirror & Subtitle dialogs
+    var audioTracks by remember { mutableStateOf<List<EmbeddedTrackItem>>(emptyList()) }
+    var subtitleTracks by remember { mutableStateOf<List<EmbeddedTrackItem>>(emptyList()) }
     var showSourcesDialog by remember { mutableStateOf(false) }
     var showSubtitlesDialog by remember { mutableStateOf(false) }
     var availableSources by remember { mutableStateOf<List<DiscoveredSource>>(emptyList()) }
@@ -120,6 +133,33 @@ fun PlayerScreen(
             }
     }
 
+    fun refreshTrackLists(tracks: Tracks) {
+        val auds = mutableListOf<EmbeddedTrackItem>()
+        val subs = mutableListOf<EmbeddedTrackItem>()
+        for (groupInfo in tracks.groups) {
+            val mg = groupInfo.mediaTrackGroup
+            for (i in 0 until groupInfo.length) {
+                if (!groupInfo.isTrackSupported(i)) continue
+                val fmt = groupInfo.getTrackFormat(i)
+                val name = fmt.label?.takeIf { it.isNotBlank() }
+                    ?: fmt.language?.uppercase()?.takeIf { it.isNotBlank() }
+                    ?: "Parça ${i + 1}"
+                val item = EmbeddedTrackItem(
+                    group = mg,
+                    trackIndex = i,
+                    label = name,
+                    selected = groupInfo.isTrackSelected(i)
+                )
+                when (groupInfo.type) {
+                    C.TRACK_TYPE_AUDIO -> auds.add(item)
+                    C.TRACK_TYPE_TEXT -> subs.add(item)
+                }
+            }
+        }
+        audioTracks = auds
+        subtitleTracks = subs
+    }
+
     // Keep screen awake during playback
     DisposableEffect(Unit) {
         val window = (context as? Activity)?.window
@@ -133,9 +173,13 @@ fun PlayerScreen(
                 isPlaying = playing
             }
 
+            override fun onTracksChanged(tracks: Tracks) {
+                refreshTrackLists(tracks)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                errorMsg = error.localizedMessage ?: "Oynatma hatası"
+                errorMsg = error.cause?.message ?: error.localizedMessage ?: "Oynatma hatası"
             }
         }
         exoPlayer.addListener(listener)
@@ -150,36 +194,62 @@ fun PlayerScreen(
         }
     }
 
-    // Load media whenever currentArgs or selectedSubLang changes
-    LaunchedEffect(currentArgs, selectedSubLang) {
+    // Probe stream MIME type (HLS vs MP4/MKV) and start playback immediately
+    LaunchedEffect(currentArgs, selectedSubLang, reloadNonce) {
         errorMsg = null
         isBuffering = true
-        val base = app.repository.baseUrl()
-        activeBaseUrl = base
-        val streamUrl = app.repository.buildStreamUrl(base, currentArgs)
+        try {
+            val base = app.repository.baseUrl()
+            val streamUrl = app.repository.buildStreamUrl(base, currentArgs)
+            val probe = app.repository.probeStream(streamUrl)
 
-        val builder = MediaItem.Builder().setUri(Uri.parse(streamUrl))
-        if (!currentArgs.isLive && selectedSubLang != "off") {
-            val subUrl = app.repository.buildSubtitleUrl(base, currentArgs, selectedSubLang)
-            val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
-                .setMimeType(MimeTypes.TEXT_VTT)
-                .setLanguage(selectedSubLang)
-                .setLabel(if (selectedSubLang == "tr") "Türkçe (Harici)" else "İngilizce (Harici)")
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .build()
-            builder.setSubtitleConfigurations(listOf(subConfig))
+            val builder = MediaItem.Builder()
+                .setUri(Uri.parse(probe.finalUrl.ifBlank { streamUrl }))
+            if (!probe.mimeType.isNullOrBlank()) {
+                builder.setMimeType(probe.mimeType)
+            }
+
+            val resumePos = if (!currentArgs.isLive) {
+                app.settings.getResumePosition(currentArgs.resumeKey())
+            } else 0L
+
+            exoPlayer.setMediaItem(builder.build())
+            if (resumePos > 10_000L) {
+                exoPlayer.seekTo(resumePos)
+            }
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+
+            // Check external subtitle in background without delaying video start
+            if (!currentArgs.isLive && selectedSubLang != "off") {
+                val subUrl = app.repository.buildSubtitleUrl(base, currentArgs, selectedSubLang)
+                if (app.repository.probeSubtitleAvailable(subUrl) && subtitleTracks.isEmpty()) {
+                    val curPos = exoPlayer.currentPosition.coerceAtLeast(resumePos)
+                    val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
+                        .setMimeType(MimeTypes.TEXT_VTT)
+                        .setLanguage(selectedSubLang)
+                        .setLabel(if (selectedSubLang == "tr") "Türkçe (Harici)" else "İngilizce (Harici)")
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .build()
+                    val withSub = MediaItem.Builder()
+                        .setUri(Uri.parse(probe.finalUrl.ifBlank { streamUrl }))
+                        .apply {
+                            if (!probe.mimeType.isNullOrBlank()) setMimeType(probe.mimeType)
+                        }
+                        .setSubtitleConfigurations(listOf(subConfig))
+                        .build()
+                    exoPlayer.setMediaItem(withSub)
+                    if (curPos > 2_000L) {
+                        exoPlayer.seekTo(curPos)
+                    }
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                }
+            }
+        } catch (e: Exception) {
+            isBuffering = false
+            errorMsg = e.message ?: "Yayın çözümlenemedi"
         }
-
-        val resumePos = if (!currentArgs.isLive) {
-            app.settings.getResumePosition(currentArgs.resumeKey())
-        } else 0L
-
-        exoPlayer.setMediaItem(builder.build())
-        if (resumePos > 10_000L) {
-            exoPlayer.seekTo(resumePos)
-        }
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
     }
 
     // Poll position + auto-save resume every 10s
@@ -256,7 +326,7 @@ fun PlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        if (isBuffering) {
+        if (isBuffering && errorMsg == null) {
             CircularProgressIndicator(
                 color = UfukColors.Accent,
                 modifier = Modifier.align(Alignment.Center)
@@ -265,7 +335,7 @@ fun PlayerScreen(
 
         if (errorMsg != null) {
             Surface(
-                color = Color.Black.copy(alpha = 0.85f),
+                color = Color.Black.copy(alpha = 0.88f),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -280,6 +350,9 @@ fun PlayerScreen(
                     Text(errorMsg.orEmpty(), color = UfukColors.TextSecondary, fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TextButton(onClick = { reloadNonce++ }) {
+                            Text("Tekrar Dene", color = UfukColors.Sky)
+                        }
                         if (!currentArgs.isLive) {
                             TextButton(onClick = { showSourcesDialog = true }) {
                                 Text("Başka Kaynak Seç", color = UfukColors.Accent)
@@ -460,23 +533,58 @@ fun PlayerScreen(
         }
     }
 
-    // VOD Source & Audio Switcher Dialog
+    // VOD Source, Mirror & Embedded Audio Track Switcher Dialog
     if (showSourcesDialog) {
         AlertDialog(
             onDismissRequest = { showSourcesDialog = false },
             containerColor = UfukColors.Surface,
             title = { Text("Kaynak & Ses Seç", color = Color.White) },
             text = {
-                if (loadingSources) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = UfukColors.Accent)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text("Sağlayıcılar aranıyor...", color = UfukColors.TextSecondary)
+                LazyColumn(modifier = Modifier.height(300.dp)) {
+                    if (audioTracks.size > 1) {
+                        item {
+                            Text("Yayın Ses Kanalları", color = UfukColors.Sky, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
+                        items(audioTracks) { tr ->
+                            Surface(
+                                onClick = {
+                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                        .buildUpon()
+                                        .setOverrideForType(TrackSelectionOverride(tr.group, tr.trackIndex))
+                                        .build()
+                                    showSourcesDialog = false
+                                },
+                                color = if (tr.selected) UfukColors.Accent.copy(alpha = 0.25f) else Color.Transparent,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(tr.label, color = Color.White, modifier = Modifier.padding(10.dp))
+                            }
+                        }
+                        item {
+                            HorizontalDivider(color = UfukColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))
+                        }
                     }
-                } else if (availableSources.isEmpty()) {
-                    Text("Ek kaynak bulunamadı.", color = UfukColors.TextSecondary)
-                } else {
-                    LazyColumn(modifier = Modifier.height(260.dp)) {
+
+                    item {
+                        Text("Sağlayıcılar", color = UfukColors.Sky, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                    }
+
+                    if (loadingSources) {
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = UfukColors.Accent)
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text("Sağlayıcılar aranıyor...", color = UfukColors.TextSecondary)
+                            }
+                        }
+                    } else if (availableSources.isEmpty()) {
+                        item {
+                            Text("Ek sağlayıcı bulunamadı.", color = UfukColors.TextSecondary, modifier = Modifier.padding(8.dp))
+                        }
+                    } else {
                         items(availableSources) { src ->
                             val label = "${src.providerName} • ${src.quality.ifBlank { "HD" }}" +
                                 (if (src.audioLabel.isNotBlank()) " • ${src.audioLabel}" else "")
@@ -500,7 +608,7 @@ fun PlayerScreen(
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(label, color = Color.White, modifier = Modifier.padding(12.dp))
+                                Text(label, color = Color.White, modifier = Modifier.padding(10.dp))
                             }
                         }
                     }
@@ -512,7 +620,7 @@ fun PlayerScreen(
         )
     }
 
-    // Subtitle Switcher Dialog
+    // Subtitle Switcher Dialog (embedded HLS tracks + external /sub/resolve)
     if (showSubtitlesDialog) {
         AlertDialog(
             onDismissRequest = { showSubtitlesDialog = false },
@@ -520,7 +628,30 @@ fun PlayerScreen(
             title = { Text("Altyazı Seçimi", color = Color.White) },
             text = {
                 Column {
-                    listOf("tr" to "Türkçe", "en" to "İngilizce", "off" to "Altyazı Kapalı").forEach { (code, name) ->
+                    if (subtitleTracks.isNotEmpty()) {
+                        Text("Yayın Altyazıları", color = UfukColors.Sky, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        subtitleTracks.forEach { tr ->
+                            Surface(
+                                onClick = {
+                                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+                                        .buildUpon()
+                                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                        .setOverrideForType(TrackSelectionOverride(tr.group, tr.trackIndex))
+                                        .build()
+                                    showSubtitlesDialog = false
+                                },
+                                color = if (tr.selected) UfukColors.Accent.copy(alpha = 0.25f) else Color.Transparent,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(tr.label, color = Color.White, modifier = Modifier.padding(10.dp))
+                            }
+                        }
+                        HorizontalDivider(color = UfukColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))
+                    }
+
+                    listOf("tr" to "Türkçe (Otomatik)", "en" to "İngilizce", "off" to "Altyazı Kapalı").forEach { (code, name) ->
                         Surface(
                             onClick = {
                                 scope.launch {
@@ -529,8 +660,8 @@ fun PlayerScreen(
                                         exoPlayer.currentPosition,
                                         exoPlayer.duration
                                     )
-                                    selectedSubLang = code
                                     val trackParams = exoPlayer.trackSelectionParameters.buildUpon()
+                                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
                                     if (code == "off") {
                                         trackParams.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                                     } else {
@@ -538,6 +669,9 @@ fun PlayerScreen(
                                         trackParams.setPreferredTextLanguage(code)
                                     }
                                     exoPlayer.trackSelectionParameters = trackParams.build()
+                                    if (selectedSubLang != code) {
+                                        selectedSubLang = code
+                                    }
                                     showSubtitlesDialog = false
                                 }
                             },
@@ -545,7 +679,7 @@ fun PlayerScreen(
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(name, color = Color.White, modifier = Modifier.padding(12.dp))
+                            Text(name, color = Color.White, modifier = Modifier.padding(10.dp))
                         }
                     }
                 }

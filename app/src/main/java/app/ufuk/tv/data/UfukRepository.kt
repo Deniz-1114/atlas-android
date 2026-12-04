@@ -22,11 +22,62 @@ class UfukRepository(private val settings: SettingsStore) {
 
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
+
+    data class StreamProbeResult(
+        val mimeType: String?,
+        val finalUrl: String
+    )
+
+    suspend fun probeStream(url: String): StreamProbeResult = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url(url)
+            .get()
+            .header("Range", "bytes=0-1023")
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                val errBody = runCatching { resp.body?.string()?.take(200).orEmpty() }.getOrDefault("")
+                throw IOException("HTTP ${resp.code}${if (errBody.isNotBlank()) ": $errBody" else ""}")
+            }
+            val ct = resp.header("Content-Type")?.lowercase().orEmpty()
+            val peekBytes = ByteArray(256)
+            val n = runCatching {
+                resp.body?.byteStream()?.read(peekBytes) ?: 0
+            }.getOrDefault(0)
+            val headText = if (n > 0) String(peekBytes, 0, n, Charsets.UTF_8).trimStart('\uFEFF', ' ', '\t', '\r', '\n') else ""
+            val finalUrl = resp.request.url.toString()
+
+            val mime = when {
+                ct.contains("mpegurl") || ct.contains("m3u8") || headText.startsWith("#EXTM3U") ->
+                    "application/x-mpegURL"
+                ct.contains("mp2t") -> "video/mp2t"
+                ct.contains("matroska") -> "video/x-matroska"
+                ct.contains("webm") -> "video/webm"
+                ct.contains("mp4") -> "video/mp4"
+                else -> null
+            }
+            StreamProbeResult(mimeType = mime, finalUrl = finalUrl)
+        }
+    }
+
+    suspend fun probeSubtitleAvailable(subUrl: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val subClient = httpClient.newBuilder()
+                .readTimeout(8, TimeUnit.SECONDS)
+                .build()
+            val req = Request.Builder().url(subUrl).get().build()
+            subClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                val body = resp.body?.string()?.take(512).orEmpty()
+                body.contains("WEBVTT") || body.contains("-->")
+            }
+        }.getOrDefault(false)
+    }
 
     suspend fun baseUrl(): String = settings.getSettings().activeBaseUrl
 
