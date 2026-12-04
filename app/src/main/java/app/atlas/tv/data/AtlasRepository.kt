@@ -186,13 +186,25 @@ class AtlasRepository(private val settings: SettingsStore) {
         map
     }
 
+    suspend fun discoverLiveSources(channelId: String): List<LiveSourceInfo> = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = Uri.parse("$base/api/live/sources").buildUpon()
+            .appendQueryParameter("id", channelId)
+            .build()
+            .toString()
+        val res: LiveSourcesResponse = getJson(url)
+        res.sources
+    }
+
     fun buildStreamUrl(base: String, args: PlaybackArgs): String {
         val cleanBase = base.trimEnd('/')
         if (args.isLive) {
-            return Uri.parse("$cleanBase/live/stream").buildUpon()
+            val b = Uri.parse("$cleanBase/live/stream").buildUpon()
                 .appendQueryParameter("id", args.liveChannelId)
-                .build()
-                .toString()
+            if (args.provider.isNotBlank()) {
+                b.appendQueryParameter("source", args.provider)
+            }
+            return b.build().toString()
         }
         val b = Uri.parse("$cleanBase/stream/resolve").buildUpon()
             .appendQueryParameter("type", args.mediaType)

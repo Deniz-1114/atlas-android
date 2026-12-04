@@ -88,6 +88,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import app.atlas.tv.AtlasApp
 import app.atlas.tv.data.DiscoveredSource
+import app.atlas.tv.data.LiveSourceInfo
 import app.atlas.tv.data.PlaybackArgs
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.delay
@@ -120,14 +121,46 @@ fun PlayerScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
 
-    // Embedded HLS/Media tracks + VOD Source/Mirror & Subtitle dialogs
+    // Embedded HLS/Media tracks + VOD/Live Source & Subtitle dialogs
     var audioTracks by remember { mutableStateOf<List<EmbeddedTrackItem>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<EmbeddedTrackItem>>(emptyList()) }
     var showSourcesDialog by remember { mutableStateOf(false) }
     var showSubtitlesDialog by remember { mutableStateOf(false) }
     var availableSources by remember { mutableStateOf<List<DiscoveredSource>>(emptyList()) }
+    var availableLiveSources by remember { mutableStateOf<List<LiveSourceInfo>>(emptyList()) }
     var loadingSources by remember { mutableStateOf(false) }
     var selectedSubLang by remember { mutableStateOf("tr") }
+
+    fun openSourceSwitcher() {
+        showSourcesDialog = true
+        if (currentArgs.isLive) {
+            if (availableLiveSources.isEmpty() && !loadingSources) {
+                scope.launch {
+                    loadingSources = true
+                    availableLiveSources = runCatching {
+                        app.repository.discoverLiveSources(currentArgs.liveChannelId)
+                    }.getOrDefault(emptyList())
+                    loadingSources = false
+                }
+            }
+        } else if (availableSources.isEmpty() && !loadingSources) {
+            scope.launch {
+                loadingSources = true
+                availableSources = runCatching {
+                    app.repository.discoverSources(
+                        currentArgs.mediaType,
+                        currentArgs.tmdbId,
+                        currentArgs.title,
+                        currentArgs.originalTitle,
+                        currentArgs.year,
+                        currentArgs.season,
+                        currentArgs.episode
+                    )
+                }.getOrDefault(emptyList())
+                loadingSources = false
+            }
+        }
+    }
 
     val dataSourceFactory = remember {
         OkHttpDataSource.Factory(app.repository.httpClient)
@@ -402,10 +435,8 @@ fun PlayerScreen(
                         TextButton(onClick = { reloadNonce++ }) {
                             Text("Tekrar Dene", color = AtlasColors.Sky)
                         }
-                        if (!currentArgs.isLive) {
-                            TextButton(onClick = { showSourcesDialog = true }) {
-                                Text("Başka Kaynak Seç", color = AtlasColors.Accent)
-                            }
+                        TextButton(onClick = { openSourceSwitcher() }) {
+                            Text("Başka Kaynak Seç", color = AtlasColors.Accent)
                         }
                         TextButton(onClick = onBack) {
                             Text("Geri Dön", color = Color.White)
@@ -447,9 +478,17 @@ fun PlayerScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (currentArgs.subtitle.isNotBlank()) {
+                        val subtitleDisplay = buildString {
+                            if (currentArgs.subtitle.isNotBlank()) append(currentArgs.subtitle)
+                            if (currentArgs.isLive) {
+                                val srcLabel = currentArgs.provider.ifBlank { "Otomatik" }
+                                if (isNotEmpty()) append(" • ")
+                                append("Kaynak: $srcLabel")
+                            }
+                        }
+                        if (subtitleDisplay.isNotBlank()) {
                             Text(
-                                text = currentArgs.subtitle,
+                                text = subtitleDisplay,
                                 color = AtlasColors.Sky,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -458,33 +497,17 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Live TV resync button (no source switcher for Live TV)
+                    // Live TV source switcher + resync buttons
                     if (currentArgs.isLive) {
+                        IconButton(onClick = { openSourceSwitcher() }) {
+                            Icon(Icons.Default.Tune, contentDescription = "Yayın Sağlayıcısı Seç", tint = Color.White)
+                        }
                         IconButton(onClick = { reloadNonce++ }) {
                             Icon(Icons.Default.Sync, contentDescription = "Yeniden Senkronize Et", tint = Color.White)
                         }
                     } else {
                         // VOD-only controls: Source/Mirror & Subtitle
-                        IconButton(onClick = {
-                            showSourcesDialog = true
-                            if (availableSources.isEmpty() && !loadingSources) {
-                                scope.launch {
-                                    loadingSources = true
-                                    availableSources = runCatching {
-                                        app.repository.discoverSources(
-                                            currentArgs.mediaType,
-                                            currentArgs.tmdbId,
-                                            currentArgs.title,
-                                            currentArgs.originalTitle,
-                                            currentArgs.year,
-                                            currentArgs.season,
-                                            currentArgs.episode
-                                        )
-                                    }.getOrDefault(emptyList())
-                                    loadingSources = false
-                                }
-                            }
-                        }) {
+                        IconButton(onClick = { openSourceSwitcher() }) {
                             Icon(Icons.Default.Tune, contentDescription = "Kaynak ve Ses", tint = Color.White)
                         }
                         IconButton(onClick = { showSubtitlesDialog = true }) {
@@ -622,7 +645,12 @@ fun PlayerScreen(
                     }
 
                     item {
-                        Text("Sağlayıcılar", color = AtlasColors.Sky, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (currentArgs.isLive) "Canlı Yayın Sağlayıcıları" else "Sağlayıcılar",
+                            color = AtlasColors.Sky,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         Spacer(modifier = Modifier.height(4.dp))
                     }
 
@@ -632,6 +660,54 @@ fun PlayerScreen(
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), color = AtlasColors.Accent)
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text("Sağlayıcılar aranıyor...", color = AtlasColors.TextSecondary)
+                            }
+                        }
+                    } else if (currentArgs.isLive) {
+                        item {
+                            Surface(
+                                onClick = {
+                                    currentArgs = currentArgs.copy(provider = "")
+                                    reloadNonce++
+                                    showSourcesDialog = false
+                                },
+                                color = if (currentArgs.provider.isBlank())
+                                    AtlasColors.Accent.copy(alpha = 0.25f) else Color.Transparent,
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "Otomatik (Önerilen • Senkron Kontrollü)",
+                                    color = Color.White,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                        if (availableLiveSources.isEmpty()) {
+                            item {
+                                Text("Ek canlı yayın sağlayıcısı bulunamadı.", color = AtlasColors.TextSecondary, modifier = Modifier.padding(8.dp))
+                            }
+                        } else {
+                            items(availableLiveSources) { src ->
+                                val statusDot = if (src.alive) "● Aktif" else "○ Çevrimdışı"
+                                val q = src.quality.ifBlank { "HD" }
+                                val label = "${src.name} • $q • $statusDot"
+                                val selected = currentArgs.provider.equals(src.name, ignoreCase = true)
+                                Surface(
+                                    onClick = {
+                                        currentArgs = currentArgs.copy(provider = src.name)
+                                        reloadNonce++
+                                        showSourcesDialog = false
+                                    },
+                                    color = if (selected) AtlasColors.Accent.copy(alpha = 0.25f) else Color.Transparent,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (src.alive) Color.White else AtlasColors.TextSecondary,
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
                             }
                         }
                     } else if (availableSources.isEmpty()) {

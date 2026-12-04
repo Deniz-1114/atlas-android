@@ -173,6 +173,22 @@ data class LiveEPGResponse(
 )
 
 @Serializable
+data class LiveSourceInfo(
+    val index: Int = 0,
+    val name: String = "",
+    val title: String = "",
+    val quality: String = "",
+    val format: String = "",
+    val alive: Boolean = false
+)
+
+@Serializable
+data class LiveSourcesResponse(
+    val status: String = "",
+    val sources: List<LiveSourceInfo> = emptyList()
+)
+
+@Serializable
 data class ServerHealth(
     val status: String = "",
     @SerialName("provider_count") val providerCount: Int = 0,
