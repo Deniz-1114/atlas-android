@@ -16,5 +16,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Ufuk"
+rootProject.name = "Atlas"
 include(":app")

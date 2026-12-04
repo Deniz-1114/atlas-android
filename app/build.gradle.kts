@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "app.ufuk.tv"
+    namespace = "app.atlas.tv"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "app.ufuk.tv"
+        applicationId = "app.atlas.tv"
         minSdk = 24
         targetSdk = 35
         versionCode = 1

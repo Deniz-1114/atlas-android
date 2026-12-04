@@ -14,7 +14,7 @@ var (
 )
 
 // StartServer starts the embedded Anthology HTTP/WebDAV engine on the given host and port.
-// dataDir should point to Android's context.filesDir (e.g. /data/user/0/app.ufuk.tv/files).
+// dataDir should point to Android's context.filesDir (e.g. /data/user/0/app.atlas.tv/files).
 func StartServer(dataDir string, host string, port int64) error {
 	mu.Lock()
 	defer mu.Unlock()
