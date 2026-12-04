@@ -1,0 +1,303 @@
+package app.ufuk.tv.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.ufuk.tv.UfukApp
+import app.ufuk.tv.data.ServerHealth
+import app.ufuk.tv.data.ServerMode
+import app.ufuk.tv.data.UfukSettings
+import app.ufuk.tv.service.UfukServerService
+import app.ufuk.tv.ui.theme.UfukColors
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen() {
+    val context = LocalContext.current
+    val app = UfukApp.instance
+    val scope = rememberCoroutineScope()
+
+    val settings by app.settings.settingsFlow.collectAsState(initial = UfukSettings())
+    val serverStatus by UfukServerService.state.collectAsState()
+
+    var externalInput by remember(settings.externalUrl) { mutableStateOf(settings.externalUrl) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    var healthInfo by remember { mutableStateOf<ServerHealth?>(null) }
+    var testing by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+    ) {
+        Text("Ayarlar", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text("Sunucu Modu ve Bağlantı Tercihleri", color = UfukColors.TextSecondary, fontSize = 13.sp)
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Option 1: On-Device Server
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = UfukColors.Surface,
+            border = BorderStroke(
+                if (settings.serverMode == ServerMode.ON_DEVICE) 2.dp else 1.dp,
+                if (settings.serverMode == ServerMode.ON_DEVICE) UfukColors.Accent else UfukColors.CardBorder
+            ),
+            onClick = {
+                scope.launch {
+                    app.settings.updateServerMode(ServerMode.ON_DEVICE)
+                    UfukServerService.start(context, settings.bindLan, settings.localPort)
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = settings.serverMode == ServerMode.ON_DEVICE,
+                        onClick = {
+                            scope.launch {
+                                app.settings.updateServerMode(ServerMode.ON_DEVICE)
+                                UfukServerService.start(context, settings.bindLan, settings.localPort)
+                            }
+                        },
+                        colors = RadioButtonDefaults.colors(selectedColor = UfukColors.Accent)
+                    )
+                    Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = UfukColors.Sky)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Cihaz Üzerinde Çalıştır (On-Device)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("Gömülü Anthology motoru bu cihazda çalışır. Harici PC gerekmez.", color = UfukColors.TextSecondary, fontSize = 12.sp)
+                    }
+                }
+
+                if (settings.serverMode == ServerMode.ON_DEVICE) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Yerel Ağda Paylaş (LAN 0.0.0.0)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text("Diğer cihazların (Kodi / TV) bu telefona bağlanmasına izin ver", color = UfukColors.TextSecondary, fontSize = 11.sp)
+                        }
+                        Switch(
+                            checked = settings.bindLan,
+                            onCheckedChange = { checked ->
+                                scope.launch {
+                                    app.settings.updateBindLan(checked)
+                                    UfukServerService.start(context, checked, settings.localPort)
+                                }
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = UfukColors.Accent)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.CheckCircle,
+                            contentDescription = null,
+                            tint = if (serverStatus.running) UfukColors.Success else UfukColors.AccentGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        val statusMsg = when {
+                            serverStatus.running && settings.bindLan && serverStatus.lanUrl.isNotBlank() ->
+                                "Çalışıyor • ${serverStatus.baseUrl} (LAN: ${serverStatus.lanUrl})"
+                            serverStatus.running -> "Çalışıyor • ${serverStatus.baseUrl}"
+                            serverStatus.error != null -> "Hata: ${serverStatus.error}"
+                            else -> "Başlatılıyor..."
+                        }
+                        Text(statusMsg, color = UfukColors.Sky, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Option 2: External Server
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = UfukColors.Surface,
+            border = BorderStroke(
+                if (settings.serverMode == ServerMode.EXTERNAL) 2.dp else 1.dp,
+                if (settings.serverMode == ServerMode.EXTERNAL) UfukColors.Accent else UfukColors.CardBorder
+            ),
+            onClick = {
+                scope.launch {
+                    app.settings.updateServerMode(ServerMode.EXTERNAL)
+                    UfukServerService.stop(context)
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(
+                        selected = settings.serverMode == ServerMode.EXTERNAL,
+                        onClick = {
+                            scope.launch {
+                                app.settings.updateServerMode(ServerMode.EXTERNAL)
+                                UfukServerService.stop(context)
+                            }
+                        },
+                        colors = RadioButtonDefaults.colors(selectedColor = UfukColors.Accent)
+                    )
+                    Icon(Icons.Default.Cloud, contentDescription = null, tint = UfukColors.AccentGold)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Harici Sunucuya Bağlan", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("Debian ev sunucusu veya Tailscale üzerinden uzak Anthology sunucusu.", color = UfukColors.TextSecondary, fontSize = 12.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = externalInput,
+                    onValueChange = { externalInput = it },
+                    label = { Text("Sunucu Adresi") },
+                    placeholder = { Text("http://debian:8085") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = UfukColors.Accent,
+                        unfocusedBorderColor = UfukColors.CardBorder,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(
+                        "http://debian:8085",
+                        "http://192.168.0.237:8085",
+                        "http://100.87.104.11:8085"
+                    ).forEach { preset ->
+                        FilterChip(
+                            selected = externalInput.trim().equals(preset, ignoreCase = true),
+                            onClick = { externalInput = preset },
+                            label = { Text(preset.removePrefix("http://"), fontSize = 12.sp) }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                app.settings.updateExternalUrl(externalInput)
+                                app.settings.updateServerMode(ServerMode.EXTERNAL)
+                                UfukServerService.stop(context)
+                                testResult = "Harici sunucu kaydedildi."
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = UfukColors.Accent)
+                    ) {
+                        Text("Kaydet ve Kullan")
+                    }
+                    OutlinedButton(
+                        enabled = !testing,
+                        onClick = {
+                            scope.launch {
+                                testing = true
+                                testResult = null
+                                try {
+                                    val h = app.repository.checkHealth(externalInput.trim())
+                                    healthInfo = h
+                                    testResult = "Bağlantı Başarılı • ${h.providerCount} Sağlayıcı • ${h.liveChannelsCount} Canlı Kanal"
+                                } catch (e: Exception) {
+                                    testResult = "Bağlantı Hatası: ${e.message}"
+                                } finally {
+                                    testing = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(if (testing) "Test Ediliyor..." else "Bağlantıyı Test Et", color = Color.White)
+                    }
+                }
+            }
+        }
+
+        if (testResult != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = testResult.orEmpty(),
+                color = if (healthInfo != null && testResult?.startsWith("Bağlantı Başarılı") == true) UfukColors.Success else UfukColors.Sky,
+                fontSize = 13.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        OutlinedButton(
+            onClick = {
+                scope.launch {
+                    app.settings.clearResumePositions()
+                    testResult = "Kaldığı yerden devam etme geçmişi temizlendi."
+                }
+            },
+            border = BorderStroke(1.dp, UfukColors.CardBorder)
+        ) {
+            Text("İzleme Geçmişini Sıfırla", color = Color.White)
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        Text("Ufuk v1.0.0 • app.ufuk.tv", color = UfukColors.TextSecondary, fontSize = 12.sp)
+    }
+}

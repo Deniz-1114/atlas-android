@@ -1,0 +1,384 @@
+package app.ufuk.tv
+
+import android.Manifest
+import android.content.pm.ActivityInfo
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import app.ufuk.tv.data.PlaybackArgs
+import app.ufuk.tv.data.ServerMode
+import app.ufuk.tv.service.UfukServerService
+import app.ufuk.tv.ui.screens.DetailScreen
+import app.ufuk.tv.ui.screens.HomeScreen
+import app.ufuk.tv.ui.screens.LibraryScreen
+import app.ufuk.tv.ui.screens.LiveTvScreen
+import app.ufuk.tv.ui.screens.PlayerScreen
+import app.ufuk.tv.ui.screens.SearchScreen
+import app.ufuk.tv.ui.screens.SettingsScreen
+import app.ufuk.tv.ui.theme.UfukColors
+import app.ufuk.tv.ui.theme.UfukTheme
+import app.ufuk.tv.ui.theme.isTvDevice
+import kotlinx.coroutines.launch
+
+private data class NavTab(
+    val route: String,
+    val label: String,
+    val icon: ImageVector
+)
+
+private val TopTabs = listOf(
+    NavTab("home", "Ana Sayfa", Icons.Default.Home),
+    NavTab("search", "Ara", Icons.Default.Search),
+    NavTab("live", "Canlı TV", Icons.Default.LiveTv),
+    NavTab("library", "Kitaplık", Icons.Default.Bookmarks),
+    NavTab("settings", "Ayarlar", Icons.Default.Settings)
+)
+
+class MainActivity : ComponentActivity() {
+
+    private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
+        lifecycleScope.launch {
+            val s = UfukApp.instance.settings.getSettings()
+            if (s.serverMode == ServerMode.ON_DEVICE) {
+                UfukServerService.start(applicationContext, s.bindLan, s.localPort)
+            }
+        }
+
+        setContent {
+            UfukTheme {
+                UfukRootApp(
+                    onPlayerModeChanged = { inPlayer, isTv ->
+                        val controller = WindowCompat.getInsetsController(window, window.decorView)
+                        if (inPlayer) {
+                            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                            controller.hide(WindowInsetsCompat.Type.systemBars())
+                            if (!isTv) {
+                                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
+                        } else {
+                            controller.show(WindowInsetsCompat.Type.systemBars())
+                            if (!isTv) {
+                                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            }
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UfukRootApp(
+    onPlayerModeChanged: (Boolean, Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val isTv = remember { isTvDevice(context) }
+    val navController = rememberNavController()
+    val backStack by navController.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route ?: "home"
+
+    var pendingPlayback by remember { mutableStateOf<PlaybackArgs?>(null) }
+    val isTopTab = TopTabs.any { it.route == currentRoute }
+    val isPlayer = currentRoute == "player"
+
+    LaunchedEffect(isPlayer) {
+        onPlayerModeChanged(isPlayer, isTv)
+    }
+
+    fun openDetails(type: String, id: Int) {
+        navController.navigate("detail/$type/$id")
+    }
+
+    fun startPlayback(args: PlaybackArgs) {
+        pendingPlayback = args
+        navController.navigate("player")
+    }
+
+    fun selectTab(route: String) {
+        navController.navigate(route) {
+            popUpTo("home") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    if (isTv) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(UfukColors.Background)
+        ) {
+            if (!isPlayer) {
+                TvSideRail(
+                    currentRoute = currentRoute,
+                    onSelectTab = ::selectTab
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                UfukNavHost(
+                    navController = navController,
+                    isTv = true,
+                    pendingPlayback = pendingPlayback,
+                    onOpenDetails = { openDetails(it.type, it.id) },
+                    onPlayNow = ::startPlayback,
+                    onOpenSettings = { selectTab("settings") }
+                )
+            }
+        }
+    } else {
+        Scaffold(
+            containerColor = UfukColors.Background,
+            bottomBar = {
+                if (isTopTab) {
+                    NavigationBar(
+                        containerColor = UfukColors.Surface,
+                        contentColor = Color.White
+                    ) {
+                        TopTabs.forEach { tab ->
+                            val selected = currentRoute == tab.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { selectTab(tab.route) },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label, fontSize = 11.sp, maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = UfukColors.Accent,
+                                    selectedTextColor = UfukColors.Accent,
+                                    unselectedIconColor = UfukColors.TextSecondary,
+                                    unselectedTextColor = UfukColors.TextSecondary,
+                                    indicatorColor = UfukColors.Accent.copy(alpha = 0.16f)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .let { m -> if (isPlayer) m else m.padding(innerPadding) }
+            ) {
+                UfukNavHost(
+                    navController = navController,
+                    isTv = false,
+                    pendingPlayback = pendingPlayback,
+                    onOpenDetails = { openDetails(it.type, it.id) },
+                    onPlayNow = ::startPlayback,
+                    onOpenSettings = { selectTab("settings") }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvSideRail(
+    currentRoute: String,
+    onSelectTab: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .width(180.dp)
+            .fillMaxHeight()
+            .background(UfukColors.Surface)
+            .safeDrawingPadding()
+            .padding(horizontal = 12.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "UFUK",
+            color = UfukColors.Accent,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 2.sp,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+
+        TopTabs.forEach { tab ->
+            val selected = currentRoute == tab.route
+            var focused by remember { mutableStateOf(false) }
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = when {
+                    selected -> UfukColors.Accent.copy(alpha = 0.22f)
+                    focused -> UfukColors.SurfaceVariant
+                    else -> Color.Transparent
+                },
+                border = if (focused) BorderStroke(2.dp, UfukColors.Accent) else null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused }
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onSelectTab(tab.route) }
+                    .focusable()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                ) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = null,
+                        tint = if (selected || focused) UfukColors.Accent else UfukColors.TextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = tab.label,
+                        color = if (selected || focused) Color.White else UfukColors.TextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UfukNavHost(
+    navController: androidx.navigation.NavHostController,
+    isTv: Boolean,
+    pendingPlayback: PlaybackArgs?,
+    onOpenDetails: (app.ufuk.tv.data.MediaItemSummary) -> Unit,
+    onPlayNow: (PlaybackArgs) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    NavHost(navController = navController, startDestination = "home") {
+        composable("home") {
+            HomeScreen(
+                isTv = isTv,
+                onOpenDetails = onOpenDetails,
+                onPlayNow = onPlayNow,
+                onOpenSettings = onOpenSettings
+            )
+        }
+        composable("search") {
+            SearchScreen(
+                isTv = isTv,
+                onOpenDetails = onOpenDetails
+            )
+        }
+        composable("live") {
+            LiveTvScreen(
+                isTv = isTv,
+                onPlayChannel = onPlayNow
+            )
+        }
+        composable("library") {
+            LibraryScreen(
+                isTv = isTv,
+                onOpenDetails = onOpenDetails
+            )
+        }
+        composable("settings") {
+            SettingsScreen()
+        }
+        composable(
+            route = "detail/{type}/{id}",
+            arguments = listOf(
+                navArgument("type") { type = NavType.StringType },
+                navArgument("id") { type = NavType.IntType }
+            )
+        ) { entry ->
+            val type = entry.arguments?.getString("type") ?: "movie"
+            val id = entry.arguments?.getInt("id") ?: 0
+            DetailScreen(
+                mediaType = type,
+                tmdbId = id,
+                isTv = isTv,
+                onBack = { navController.popBackStack() },
+                onOpenDetails = onOpenDetails,
+                onPlay = onPlayNow
+            )
+        }
+        composable("player") {
+            val args = pendingPlayback
+            if (args != null) {
+                PlayerScreen(
+                    initialArgs = args,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+    }
+}
