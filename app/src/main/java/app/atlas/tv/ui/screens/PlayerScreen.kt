@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -77,7 +79,11 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import app.atlas.tv.AtlasApp
@@ -123,12 +129,38 @@ fun PlayerScreen(
     var loadingSources by remember { mutableStateOf(false) }
     var selectedSubLang by remember { mutableStateOf("tr") }
 
-    val exoPlayer = remember {
-        val dataSourceFactory = OkHttpDataSource.Factory(app.repository.httpClient)
+    val dataSourceFactory = remember {
+        OkHttpDataSource.Factory(app.repository.httpClient)
             .setUserAgent("AtlasPlayer/1.0 (Android)")
-        ExoPlayer.Builder(context)
+    }
+
+    val exoPlayer = remember {
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                20_000, // minBufferMs
+                50_000, // maxBufferMs
+                3_500,  // bufferForPlaybackMs (prevents initial frame drops/A-V drift on Live TV)
+                6_000   // bufferForPlaybackAfterRebufferMs
+            )
+            .build()
+        val liveSpeedControl = DefaultLivePlaybackSpeedControl.Builder()
+            .setFallbackMinPlaybackSpeed(1.0f)
+            .setFallbackMaxPlaybackSpeed(1.0f)
+            .build()
+
+        ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setLoadControl(loadControl)
+            .setLivePlaybackSpeedControl(liveSpeedControl)
             .build().apply {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.CONTENT_TYPE_MOVIE)
+                    .build()
+                setAudioAttributes(attrs, true)
+                setWakeMode(C.WAKE_MODE_NETWORK)
                 playWhenReady = true
             }
     }
@@ -208,12 +240,29 @@ fun PlayerScreen(
             if (!probe.mimeType.isNullOrBlank()) {
                 builder.setMimeType(probe.mimeType)
             }
+            if (currentArgs.isLive) {
+                builder.setLiveConfiguration(
+                    MediaItem.LiveConfiguration.Builder()
+                        .setMinPlaybackSpeed(1.0f)
+                        .setMaxPlaybackSpeed(1.0f)
+                        .setTargetOffsetMs(8_000L)
+                        .build()
+                )
+            }
 
+            val mediaItem = builder.build()
             val resumePos = if (!currentArgs.isLive) {
                 app.settings.getResumePosition(currentArgs.resumeKey())
             } else 0L
 
-            exoPlayer.setMediaItem(builder.build())
+            if (currentArgs.isLive && probe.mimeType == MimeTypes.APPLICATION_M3U8) {
+                val hlsSource = HlsMediaSource.Factory(dataSourceFactory)
+                    .setAllowChunklessPreparation(false)
+                    .createMediaSource(mediaItem)
+                exoPlayer.setMediaSource(hlsSource)
+            } else {
+                exoPlayer.setMediaItem(mediaItem)
+            }
             if (resumePos > 10_000L) {
                 exoPlayer.seekTo(resumePos)
             }
@@ -409,8 +458,13 @@ fun PlayerScreen(
                         }
                     }
 
-                    // VOD-only controls: Source/Mirror & Subtitle (NO source switcher for Live TV!)
-                    if (!currentArgs.isLive) {
+                    // Live TV resync button (no source switcher for Live TV)
+                    if (currentArgs.isLive) {
+                        IconButton(onClick = { reloadNonce++ }) {
+                            Icon(Icons.Default.Sync, contentDescription = "Yeniden Senkronize Et", tint = Color.White)
+                        }
+                    } else {
+                        // VOD-only controls: Source/Mirror & Subtitle
                         IconButton(onClick = {
                             showSourcesDialog = true
                             if (availableSources.isEmpty() && !loadingSources) {
