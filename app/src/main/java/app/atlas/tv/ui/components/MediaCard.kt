@@ -40,6 +40,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -62,7 +64,7 @@ fun MediaCard(
     width: Dp = 136.dp
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(targetValue = if (focused) 1.07f else 1f, label = "cardScale")
+    val scale by animateFloatAsState(targetValue = if (focused) 1.08f else 1f, label = "cardScale")
 
     Column(
         modifier = modifier
@@ -77,7 +79,7 @@ fun MediaCard(
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = AtlasColors.SurfaceVariant,
-            border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
+            border = if (focused) BorderStroke(3.dp, Color.White) else BorderStroke(1.dp, AtlasColors.CardBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
@@ -164,19 +166,19 @@ fun MediaCarousel(
     isTv: Boolean = false
 ) {
     if (items.isEmpty()) return
-    val cardWidth = if (isTv) 148.dp else 128.dp
+    val cardWidth = if (isTv) 158.dp else 128.dp
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = title,
             color = AtlasColors.TextPrimary,
-            fontSize = if (isTv) 19.sp else 17.sp,
+            fontSize = if (isTv) 20.sp else 17.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 8.dp)
         )
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            contentPadding = PaddingValues(horizontal = if (isTv) 18.dp else 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 8.dp)
         ) {
             items(items, key = { "${it.type}:${it.id}" }) { item ->
                 MediaCard(
@@ -186,7 +188,7 @@ fun MediaCarousel(
                 )
             }
         }
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(if (isTv) 14.dp else 10.dp))
     }
 }
 
@@ -195,14 +197,15 @@ fun HeroBanner(
     item: MediaItemSummary,
     onPlayClick: () -> Unit,
     onDetailsClick: () -> Unit,
-    isTv: Boolean = false
+    isTv: Boolean = false,
+    playFocusRequester: FocusRequester? = null
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (isTv) 320.dp else 280.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .height(if (isTv) 370.dp else 280.dp)
+            .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
             .background(AtlasColors.Surface)
     ) {
         AsyncImage(
@@ -211,6 +214,20 @@ fun HeroBanner(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
+        // Left-to-right cinematic vignette on TV + bottom fade
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            AtlasColors.Background.copy(alpha = if (isTv) 0.92f else 0.65f),
+                            AtlasColors.Background.copy(alpha = if (isTv) 0.45f else 0.25f),
+                            Color.Transparent
+                        )
+                    )
+                )
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -218,8 +235,8 @@ fun HeroBanner(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            AtlasColors.Background.copy(alpha = 0.55f),
-                            AtlasColors.Background.copy(alpha = 0.96f)
+                            AtlasColors.Background.copy(alpha = 0.50f),
+                            AtlasColors.Background.copy(alpha = 0.97f)
                         )
                     )
                 )
@@ -227,7 +244,8 @@ fun HeroBanner(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(18.dp)
+                .fillMaxWidth(if (isTv) 0.66f else 1f)
+                .padding(if (isTv) 26.dp else 18.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
@@ -260,39 +278,36 @@ fun HeroBanner(
             Text(
                 text = item.title,
                 color = Color.White,
-                fontSize = if (isTv) 26.sp else 22.sp,
+                fontSize = if (isTv) 30.sp else 22.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (item.overview.isNotBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = item.overview,
                     color = AtlasColors.TextSecondary,
-                    fontSize = 13.sp,
-                    maxLines = 2,
+                    fontSize = if (isTv) 14.sp else 13.sp,
+                    maxLines = if (isTv) 3 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TvPillButton(
+                    text = "İzle",
+                    icon = Icons.Default.PlayArrow,
+                    primary = true,
                     onClick = onPlayClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = AtlasColors.Accent)
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("İzle", fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = onDetailsClick,
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f))
-                ) {
-                    Icon(Icons.Default.Info, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Detaylar", color = Color.White)
-                }
+                    modifier = if (playFocusRequester != null) Modifier.focusRequester(playFocusRequester) else Modifier
+                )
+                TvPillButton(
+                    text = "Detaylar",
+                    icon = Icons.Default.Info,
+                    primary = false,
+                    onClick = onDetailsClick
+                )
             }
         }
     }

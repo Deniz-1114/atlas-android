@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -49,6 +50,8 @@ import app.atlas.tv.data.TMDBHomeResponse
 import app.atlas.tv.data.AtlasSettings
 import app.atlas.tv.ui.components.HeroBanner
 import app.atlas.tv.ui.components.MediaCarousel
+import app.atlas.tv.ui.components.TvIconButton
+import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -68,6 +71,7 @@ fun HomeScreen(
     var libraryItems by remember { mutableStateOf<List<MediaItemSummary>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    val heroPlayFocus = remember { FocusRequester() }
 
     suspend fun loadData(withStartupRetry: Boolean) {
         loading = true
@@ -99,61 +103,53 @@ fun HomeScreen(
         loadData(withStartupRetry = true)
     }
 
+    LaunchedEffect(isTv, homeData?.hero?.id) {
+        if (isTv && homeData?.hero != null) {
+            runCatching { heroPlayFocus.requestFocus() }
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         // Top Header Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "ATLAS",
-                    color = AtlasColors.Accent,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 2.sp
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Surface(
-                    onClick = onOpenSettings,
-                    color = AtlasColors.SurfaceVariant,
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, AtlasColors.CardBorder)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (settings.serverMode == ServerMode.ON_DEVICE) Icons.Default.PhoneAndroid else Icons.Default.Cloud,
-                            contentDescription = null,
-                            tint = AtlasColors.Sky,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = if (settings.serverMode == ServerMode.ON_DEVICE) {
-                                "Cihaz İçi :${settings.localPort}"
-                            } else {
-                                settings.externalUrl.removePrefix("http://").removePrefix("https://")
-                            },
-                            color = AtlasColors.TextSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
+                if (!isTv) {
+                    Text(
+                        text = "ATLAS",
+                        color = AtlasColors.Accent,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
                 }
+                val modeLabel = if (settings.serverMode == ServerMode.ON_DEVICE) {
+                    "Cihaz İçi :${settings.localPort}"
+                } else {
+                    settings.externalUrl.removePrefix("http://").removePrefix("https://")
+                }
+                TvPillButton(
+                    text = modeLabel,
+                    icon = if (settings.serverMode == ServerMode.ON_DEVICE) Icons.Default.PhoneAndroid else Icons.Default.Cloud,
+                    primary = false,
+                    onClick = onOpenSettings,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                )
             }
 
-            OutlinedButton(
+            TvIconButton(
+                icon = Icons.Default.Refresh,
+                contentDescription = "Yenile",
                 onClick = { scope.launch { loadData(withStartupRetry = false) } },
-                border = BorderStroke(1.dp, AtlasColors.CardBorder),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Icon(Icons.Default.Refresh, contentDescription = "Yenile", tint = AtlasColors.TextPrimary, modifier = Modifier.size(16.dp))
-            }
+                size = 38.dp,
+                iconSize = 18.dp
+            )
         }
 
         if (loading && homeData == null) {
@@ -183,20 +179,19 @@ fun HomeScreen(
                         fontSize = 13.sp
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { scope.launch { loadData(withStartupRetry = false) } },
-                            colors = ButtonDefaults.buttonColors(containerColor = AtlasColors.Accent)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Tekrar Dene")
-                        }
-                        OutlinedButton(onClick = onOpenSettings) {
-                            Icon(Icons.Default.Settings, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sunucu Ayarları", color = Color.White)
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TvPillButton(
+                            text = "Tekrar Dene",
+                            icon = Icons.Default.Refresh,
+                            primary = true,
+                            onClick = { scope.launch { loadData(withStartupRetry = false) } }
+                        )
+                        TvPillButton(
+                            text = "Sunucu Ayarları",
+                            icon = Icons.Default.Settings,
+                            primary = false,
+                            onClick = onOpenSettings
+                        )
                     }
                 }
             }
@@ -211,6 +206,7 @@ fun HomeScreen(
                         HeroBanner(
                             item = hero,
                             isTv = isTv,
+                            playFocusRequester = if (isTv) heroPlayFocus else null,
                             onPlayClick = {
                                 onPlayNow(
                                     PlaybackArgs(

@@ -24,15 +24,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -60,6 +58,9 @@ import app.atlas.tv.AtlasApp
 import app.atlas.tv.data.ChannelNowNext
 import app.atlas.tv.data.LiveChannel
 import app.atlas.tv.data.PlaybackArgs
+import app.atlas.tv.ui.components.TvChip
+import app.atlas.tv.ui.components.TvIconButton
+import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.async
@@ -68,7 +69,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun LiveTvScreen(
     isTv: Boolean,
-    onPlayChannel: (PlaybackArgs) -> Unit
+    onPlayChannel: (PlaybackArgs, List<PlaybackArgs>) -> Unit
 ) {
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
@@ -77,6 +78,7 @@ fun LiveTvScreen(
     var epgMap by remember { mutableStateOf<Map<String, ChannelNowNext>>(emptyMap()) }
     var selectedGroup by remember { mutableStateOf("Tümü") }
     var query by remember { mutableStateOf("") }
+    var showTvSearch by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -113,7 +115,7 @@ fun LiveTvScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -123,53 +125,85 @@ fun LiveTvScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.LiveTv, contentDescription = null, tint = AtlasColors.Accent)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Canlı TV", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("Canlı TV", color = Color.White, fontSize = if (isTv) 24.sp else 22.sp, fontWeight = FontWeight.Bold)
                 if (channels.isNotEmpty()) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("(${filtered.size})", color = AtlasColors.TextSecondary, fontSize = 14.sp)
                 }
             }
-            IconButton(onClick = { scope.launch { loadLive() } }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Yenile", tint = Color.White)
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("Kanal ara...", color = AtlasColors.TextSecondary) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AtlasColors.TextSecondary) },
-            singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = AtlasColors.Accent,
-                unfocusedBorderColor = AtlasColors.CardBorder,
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                focusedContainerColor = AtlasColors.Surface,
-                unfocusedContainerColor = AtlasColors.Surface
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(groups) { g ->
-                FilterChip(
-                    selected = selectedGroup == g,
-                    onClick = { selectedGroup = g },
-                    label = { Text(g, maxLines = 1) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = AtlasColors.Accent,
-                        selectedLabelColor = Color.White
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isTv) {
+                    TvPillButton(
+                        text = if (query.isNotBlank()) "Ara: $query" else "Kanal Ara",
+                        icon = if (showTvSearch) Icons.Default.Close else Icons.Default.Search,
+                        primary = showTvSearch || query.isNotBlank(),
+                        onClick = {
+                            if (showTvSearch) {
+                                showTvSearch = false
+                            } else {
+                                showTvSearch = true
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
                     )
+                }
+                TvIconButton(
+                    icon = Icons.Default.Refresh,
+                    contentDescription = "Yenile",
+                    onClick = { scope.launch { loadLive() } },
+                    size = 38.dp,
+                    iconSize = 18.dp
                 )
             }
         }
 
+        if (!isTv || showTvSearch) {
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Kanal ara...", color = AtlasColors.TextSecondary) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AtlasColors.TextSecondary) },
+                trailingIcon = if (query.isNotBlank()) {
+                    {
+                        TvIconButton(
+                            icon = Icons.Default.Close,
+                            contentDescription = "Temizle",
+                            onClick = { query = "" },
+                            size = 30.dp,
+                            iconSize = 16.dp
+                        )
+                    }
+                } else null,
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = AtlasColors.Accent,
+                    unfocusedBorderColor = AtlasColors.CardBorder,
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    focusedContainerColor = AtlasColors.Surface,
+                    unfocusedContainerColor = AtlasColors.Surface
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(groups) { g ->
+                TvChip(
+                    label = g,
+                    selected = selectedGroup == g,
+                    onClick = { selectedGroup = g }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         if (loading && channels.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -180,26 +214,39 @@ fun LiveTvScreen(
                 Text(errorMsg.orEmpty(), color = AtlasColors.Error)
             }
         } else {
+            val playbackQueue = remember(filtered, epgMap) {
+                filtered.map { ch ->
+                    val e = epgMap[ch.id] ?: epgMap[ch.key]
+                    PlaybackArgs(
+                        title = ch.name,
+                        subtitle = e?.now?.title ?: ch.cleanGroup,
+                        isLive = true,
+                        liveChannelId = ch.id
+                    )
+                }
+            }
+
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = if (isTv) 300.dp else 280.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                columns = GridCells.Adaptive(minSize = if (isTv) 310.dp else 280.dp),
+                contentPadding = PaddingValues(bottom = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 10.dp)
             ) {
                 items(filtered, key = { it.id }) { ch ->
                     val epg = epgMap[ch.id] ?: epgMap[ch.key]
                     LiveChannelCard(
                         channel = ch,
                         epg = epg,
+                        isTv = isTv,
                         onClick = {
-                            // Direct one-click playback without manual source switching
                             onPlayChannel(
                                 PlaybackArgs(
                                     title = ch.name,
                                     subtitle = epg?.now?.title ?: ch.cleanGroup,
                                     isLive = true,
                                     liveChannelId = ch.id
-                                )
+                                ),
+                                playbackQueue
                             )
                         }
                     )
@@ -213,15 +260,16 @@ fun LiveTvScreen(
 private fun LiveChannelCard(
     channel: LiveChannel,
     epg: ChannelNowNext?,
+    isTv: Boolean,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(targetValue = if (focused) 1.03f else 1f, label = "liveScale")
+    val scale by animateFloatAsState(targetValue = if (focused) 1.04f else 1f, label = "liveScale")
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = AtlasColors.Surface,
-        border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
+        color = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
+        border = if (focused) BorderStroke(3.dp, Color.White) else BorderStroke(1.dp, AtlasColors.CardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
@@ -230,14 +278,14 @@ private fun LiveChannelCard(
             .clickable(onClick = onClick)
             .focusable()
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(if (isTv) 14.dp else 12.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(if (isTv) 54.dp else 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color.White.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
@@ -247,7 +295,7 @@ private fun LiveChannelCard(
                         contentDescription = channel.name,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(if (isTv) 44.dp else 40.dp)
                             .padding(2.dp)
                     )
                 }
@@ -256,7 +304,7 @@ private fun LiveChannelCard(
                     Text(
                         text = channel.name,
                         color = Color.White,
-                        fontSize = 15.sp,
+                        fontSize = if (isTv) 16.sp else 15.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

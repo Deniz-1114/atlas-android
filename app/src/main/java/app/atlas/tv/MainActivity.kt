@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -150,6 +152,7 @@ private fun AtlasRootApp(
     val currentRoute = backStack?.destination?.route ?: "home"
 
     var pendingPlayback by remember { mutableStateOf<PlaybackArgs?>(null) }
+    var pendingLiveQueue by remember { mutableStateOf<List<PlaybackArgs>>(emptyList()) }
     val isTopTab = TopTabs.any { it.route == currentRoute }
     val isPlayer = currentRoute == "player"
 
@@ -161,8 +164,9 @@ private fun AtlasRootApp(
         navController.navigate("detail/$type/$id")
     }
 
-    fun startPlayback(args: PlaybackArgs) {
+    fun startPlayback(args: PlaybackArgs, queue: List<PlaybackArgs> = emptyList()) {
         pendingPlayback = args
+        pendingLiveQueue = if (args.isLive) queue else emptyList()
         navController.navigate("player")
     }
 
@@ -195,8 +199,10 @@ private fun AtlasRootApp(
                     navController = navController,
                     isTv = true,
                     pendingPlayback = pendingPlayback,
+                    pendingLiveQueue = pendingLiveQueue,
                     onOpenDetails = { openDetails(it.type, it.id) },
-                    onPlayNow = ::startPlayback,
+                    onPlayNow = { args -> startPlayback(args) },
+                    onPlayLive = { args, queue -> startPlayback(args, queue) },
                     onOpenSettings = { selectTab("settings") }
                 )
             }
@@ -239,8 +245,10 @@ private fun AtlasRootApp(
                     navController = navController,
                     isTv = false,
                     pendingPlayback = pendingPlayback,
+                    pendingLiveQueue = pendingLiveQueue,
                     onOpenDetails = { openDetails(it.type, it.id) },
-                    onPlayNow = ::startPlayback,
+                    onPlayNow = { args -> startPlayback(args) },
+                    onPlayLive = { args, queue -> startPlayback(args, queue) },
                     onOpenSettings = { selectTab("settings") }
                 )
             }
@@ -253,61 +261,85 @@ private fun TvSideRail(
     currentRoute: String,
     onSelectTab: (String) -> Unit
 ) {
+    var railHasFocus by remember { mutableStateOf(false) }
+    val railWidth by animateDpAsState(
+        targetValue = if (railHasFocus) 206.dp else 74.dp,
+        label = "railWidth"
+    )
+
     Column(
         modifier = Modifier
-            .width(180.dp)
+            .width(railWidth)
             .fillMaxHeight()
             .background(AtlasColors.Surface)
+            .onFocusChanged { railHasFocus = it.hasFocus }
             .safeDrawingPadding()
-            .padding(horizontal = 12.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(horizontal = 10.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "ATLAS",
-            color = AtlasColors.Accent,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 2.sp,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-        )
-        Spacer(modifier = Modifier.height(8.dp))
+        Box(
+            contentAlignment = if (railHasFocus) Alignment.CenterStart else Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = if (railHasFocus) "ATLAS" else "A",
+                color = AtlasColors.Accent,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = if (railHasFocus) 2.sp else 0.sp,
+                maxLines = 1
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
 
         TopTabs.forEach { tab ->
             val selected = currentRoute == tab.route
             var focused by remember { mutableStateOf(false) }
 
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = when {
-                    selected -> AtlasColors.Accent.copy(alpha = 0.22f)
-                    focused -> AtlasColors.SurfaceVariant
+                    focused -> AtlasColors.Accent.copy(alpha = 0.28f)
+                    selected -> AtlasColors.Accent.copy(alpha = 0.18f)
                     else -> Color.Transparent
                 },
-                border = if (focused) BorderStroke(2.dp, AtlasColors.Accent) else null,
+                border = when {
+                    focused -> BorderStroke(2.dp, Color.White)
+                    selected -> BorderStroke(1.dp, AtlasColors.Accent.copy(alpha = 0.55f))
+                    else -> null
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { focused = it.isFocused }
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .clickable { onSelectTab(tab.route) }
                     .focusable()
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                    horizontalArrangement = if (railHasFocus) Arrangement.Start else Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp)
                 ) {
                     Icon(
                         imageVector = tab.icon,
-                        contentDescription = null,
-                        tint = if (selected || focused) AtlasColors.Accent else AtlasColors.TextSecondary,
-                        modifier = Modifier.size(20.dp)
+                        contentDescription = tab.label,
+                        tint = if (selected || focused) Color.White else AtlasColors.TextSecondary,
+                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = tab.label,
-                        color = if (selected || focused) Color.White else AtlasColors.TextSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                    )
+                    AnimatedVisibility(visible = railHasFocus) {
+                        Row {
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = tab.label,
+                                color = if (selected || focused) Color.White else AtlasColors.TextSecondary,
+                                fontSize = 14.sp,
+                                fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -319,8 +351,10 @@ private fun AtlasNavHost(
     navController: androidx.navigation.NavHostController,
     isTv: Boolean,
     pendingPlayback: PlaybackArgs?,
+    pendingLiveQueue: List<PlaybackArgs>,
     onOpenDetails: (app.atlas.tv.data.MediaItemSummary) -> Unit,
     onPlayNow: (PlaybackArgs) -> Unit,
+    onPlayLive: (PlaybackArgs, List<PlaybackArgs>) -> Unit,
     onOpenSettings: () -> Unit
 ) {
     NavHost(navController = navController, startDestination = "home") {
@@ -341,7 +375,7 @@ private fun AtlasNavHost(
         composable("live") {
             LiveTvScreen(
                 isTv = isTv,
-                onPlayChannel = onPlayNow
+                onPlayChannel = onPlayLive
             )
         }
         composable("library") {
@@ -351,7 +385,7 @@ private fun AtlasNavHost(
             )
         }
         composable("settings") {
-            SettingsScreen()
+            SettingsScreen(isTv = isTv)
         }
         composable(
             route = "detail/{type}/{id}",
@@ -376,6 +410,8 @@ private fun AtlasNavHost(
             if (args != null) {
                 PlayerScreen(
                     initialArgs = args,
+                    liveChannelQueue = pendingLiveQueue,
+                    isTv = isTv,
                     onBack = { navController.popBackStack() }
                 )
             }

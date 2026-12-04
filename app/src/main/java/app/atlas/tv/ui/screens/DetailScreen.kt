@@ -1,5 +1,6 @@
 package app.atlas.tv.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,14 +26,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -61,6 +59,9 @@ import app.atlas.tv.data.PlaybackArgs
 import app.atlas.tv.data.TMDBEpisode
 import app.atlas.tv.data.TMDBFullDetails
 import app.atlas.tv.ui.components.MediaCarousel
+import app.atlas.tv.ui.components.TvChip
+import app.atlas.tv.ui.components.TvIconButton
+import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
 import app.atlas.tv.ui.theme.mediaTypeLabel
 import coil3.compose.AsyncImage
@@ -92,6 +93,13 @@ fun DetailScreen(
 
     var inLibrary by remember { mutableStateOf(false) }
     var resumeMs by remember { mutableStateOf(0L) }
+    val playFocus = remember { FocusRequester() }
+
+    LaunchedEffect(isTv, details?.id) {
+        if (isTv && details != null) {
+            runCatching { playFocus.requestFocus() }
+        }
+    }
 
     LaunchedEffect(mediaType, tmdbId) {
         loading = true
@@ -146,7 +154,7 @@ fun DetailScreen(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(errorMsg ?: "Bulunamadı", color = AtlasColors.Error)
                 Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(onClick = onBack) { Text("Geri Dön", color = Color.White) }
+                TvPillButton(text = "Geri Dön", onClick = onBack)
             }
         }
         return
@@ -196,14 +204,14 @@ fun DetailScreen(
                             )
                         )
                 )
-                IconButton(
+                TvIconButton(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Geri",
                     onClick = onBack,
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(12.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White)
-                }
+                        .padding(14.dp)
+                )
 
                 Column(
                     modifier = Modifier
@@ -250,12 +258,25 @@ fun DetailScreen(
 
         // Action Buttons & Overview
         item(key = "actions") {
-            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            Column(modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp)) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Button(
+                    val resumeText = if (!isSeries && resumeMs > 10_000L) {
+                        val mins = (resumeMs / 60000L)
+                        val secs = (resumeMs / 1000L) % 60L
+                        String.format("Devam Et (%d:%02d)", mins, secs)
+                    } else if (isSeries) {
+                        "1. Bölümü İzle"
+                    } else {
+                        "İzle"
+                    }
+
+                    TvPillButton(
+                        text = resumeText,
+                        icon = Icons.Default.PlayArrow,
+                        primary = true,
                         onClick = {
                             val epNum = episodes.firstOrNull()?.episodeNumber ?: 1
                             onPlay(
@@ -274,23 +295,13 @@ fun DetailScreen(
                                 )
                             )
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = AtlasColors.Accent)
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        val resumeText = if (!isSeries && resumeMs > 10_000L) {
-                            val mins = (resumeMs / 60000L)
-                            val secs = (resumeMs / 1000L) % 60L
-                            String.format("Devam Et (%d:%02d)", mins, secs)
-                        } else if (isSeries) {
-                            "1. Bölümü İzle"
-                        } else {
-                            "İzle"
-                        }
-                        Text(resumeText, fontWeight = FontWeight.Bold)
-                    }
+                        modifier = if (isTv) Modifier.focusRequester(playFocus) else Modifier
+                    )
 
-                    OutlinedButton(
+                    TvPillButton(
+                        text = if (inLibrary) "Kitaplıkta" else "Kitaplığa Ekle",
+                        icon = if (inLibrary) Icons.Default.Check else Icons.Default.Add,
+                        primary = false,
                         onClick = {
                             scope.launch {
                                 if (inLibrary) {
@@ -300,23 +311,18 @@ fun DetailScreen(
                                     if (app.repository.addToLibrary(summary)) inLibrary = true
                                 }
                             }
-                        },
-                        border = BorderStroke(1.dp, AtlasColors.CardBorder)
-                    ) {
-                        Icon(
-                            imageVector = if (inLibrary) Icons.Default.Check else Icons.Default.Add,
-                            contentDescription = null,
-                            tint = if (inLibrary) AtlasColors.Success else Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (inLibrary) "Kitaplıkta" else "Kitaplığa Ekle", color = Color.White)
-                    }
+                        }
+                    )
                 }
 
                 if (det.overview.isNotBlank()) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text(det.overview, color = AtlasColors.TextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+                    Text(
+                        det.overview,
+                        color = AtlasColors.TextSecondary,
+                        fontSize = if (isTv) 15.sp else 14.sp,
+                        lineHeight = if (isTv) 22.sp else 20.sp
+                    )
                 }
 
                 // Discovered Sources Preview
@@ -333,7 +339,7 @@ fun DetailScreen(
                     }
                 }
                 if (sources.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(sources) { src ->
                             val isSel = selectedSource?.providerId == src.providerId && selectedSource?.audioType == src.audioType
@@ -343,14 +349,10 @@ fun DetailScreen(
                                 src.audioType == "sub" -> " • Altyazı"
                                 else -> ""
                             }
-                            FilterChip(
+                            TvChip(
+                                label = "${src.providerName} (${src.quality.ifBlank { "HD" }}$audioBadge)",
                                 selected = isSel,
-                                onClick = { selectedSource = src },
-                                label = { Text("${src.providerName} (${src.quality.ifBlank { "HD" }}$audioBadge)") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = AtlasColors.Accent,
-                                    selectedLabelColor = Color.White
-                                )
+                                onClick = { selectedSource = src }
                             )
                         }
                     }
@@ -361,12 +363,13 @@ fun DetailScreen(
         // Seasons & Episodes
         if (isSeries && det.seasons.isNotEmpty()) {
             item(key = "seasons") {
-                Column(modifier = Modifier.padding(top = 16.dp, start = 16.dp, end = 16.dp)) {
-                    Text("Bölümler", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Column(modifier = Modifier.padding(top = 18.dp, start = if (isTv) 22.dp else 16.dp, end = if (isTv) 22.dp else 16.dp)) {
+                    Text("Bölümler", color = Color.White, fontSize = if (isTv) 20.sp else 18.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(det.seasons, key = { it.seasonNumber }) { s ->
-                            FilterChip(
+                            TvChip(
+                                label = "${s.seasonNumber}. Sezon",
                                 selected = selectedSeason == s.seasonNumber,
                                 onClick = {
                                     selectedSeason = s.seasonNumber
@@ -377,15 +380,11 @@ fun DetailScreen(
                                         }.getOrDefault(emptyList())
                                         loadingEpisodes = false
                                     }
-                                },
-                                label = { Text("${s.seasonNumber}. Sezon") },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = AtlasColors.Accent,
-                                    selectedLabelColor = Color.White
-                                )
+                                }
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
             }
 
@@ -399,6 +398,7 @@ fun DetailScreen(
                 items(episodes, key = { "${it.seasonNumber}:${it.episodeNumber}" }) { ep ->
                     EpisodeRow(
                         episode = ep,
+                        isTv = isTv,
                         onClick = {
                             onPlay(
                                 PlaybackArgs(
@@ -439,17 +439,20 @@ fun DetailScreen(
 @Composable
 private fun EpisodeRow(
     episode: TMDBEpisode,
+    isTv: Boolean,
     onClick: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(targetValue = if (focused) 1.02f else 1f, label = "epScale")
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = AtlasColors.Surface,
-        border = if (focused) BorderStroke(2.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
+        color = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
+        border = if (focused) BorderStroke(2.5.dp, Color.White) else BorderStroke(1.dp, AtlasColors.CardBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 5.dp)
+            .scale(scale)
             .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
@@ -461,8 +464,8 @@ private fun EpisodeRow(
         ) {
             Box(
                 modifier = Modifier
-                    .width(120.dp)
-                    .height(68.dp)
+                    .width(if (isTv) 152.dp else 120.dp)
+                    .height(if (isTv) 86.dp else 68.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(AtlasColors.SurfaceVariant),
                 contentAlignment = Alignment.Center

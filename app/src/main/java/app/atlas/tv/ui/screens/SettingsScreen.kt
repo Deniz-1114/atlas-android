@@ -1,6 +1,8 @@
 package app.atlas.tv.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,12 +21,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -42,6 +43,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -52,12 +55,14 @@ import app.atlas.tv.data.ServerHealth
 import app.atlas.tv.data.ServerMode
 import app.atlas.tv.data.AtlasSettings
 import app.atlas.tv.service.AtlasServerService
+import app.atlas.tv.ui.components.TvChip
+import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(isTv: Boolean = false) {
     val context = LocalContext.current
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
@@ -70,11 +75,14 @@ fun SettingsScreen() {
     var healthInfo by remember { mutableStateOf<ServerHealth?>(null) }
     var testing by remember { mutableStateOf(false) }
 
+    var onDeviceFocused by remember { mutableStateOf(false) }
+    var externalFocused by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp)
+            .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 16.dp)
     ) {
         Text("Ayarlar", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(4.dp))
@@ -85,18 +93,23 @@ fun SettingsScreen() {
         // Option 1: On-Device Server
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = AtlasColors.Surface,
-            border = BorderStroke(
-                if (settings.serverMode == ServerMode.ON_DEVICE) 2.dp else 1.dp,
-                if (settings.serverMode == ServerMode.ON_DEVICE) AtlasColors.Accent else AtlasColors.CardBorder
-            ),
-            onClick = {
-                scope.launch {
-                    app.settings.updateServerMode(ServerMode.ON_DEVICE)
-                    AtlasServerService.start(context, settings.bindLan, settings.localPort)
-                }
+            color = if (onDeviceFocused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
+            border = when {
+                onDeviceFocused -> BorderStroke(2.5.dp, Color.White)
+                settings.serverMode == ServerMode.ON_DEVICE -> BorderStroke(2.dp, AtlasColors.Accent)
+                else -> BorderStroke(1.dp, AtlasColors.CardBorder)
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { onDeviceFocused = it.isFocused }
+                .clip(RoundedCornerShape(14.dp))
+                .clickable {
+                    scope.launch {
+                        app.settings.updateServerMode(ServerMode.ON_DEVICE)
+                        AtlasServerService.start(context, settings.bindLan, settings.localPort)
+                    }
+                }
+                .focusable()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -168,18 +181,23 @@ fun SettingsScreen() {
         // Option 2: External Server
         Surface(
             shape = RoundedCornerShape(14.dp),
-            color = AtlasColors.Surface,
-            border = BorderStroke(
-                if (settings.serverMode == ServerMode.EXTERNAL) 2.dp else 1.dp,
-                if (settings.serverMode == ServerMode.EXTERNAL) AtlasColors.Accent else AtlasColors.CardBorder
-            ),
-            onClick = {
-                scope.launch {
-                    app.settings.updateServerMode(ServerMode.EXTERNAL)
-                    AtlasServerService.stop(context)
-                }
+            color = if (externalFocused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
+            border = when {
+                externalFocused -> BorderStroke(2.5.dp, Color.White)
+                settings.serverMode == ServerMode.EXTERNAL -> BorderStroke(2.dp, AtlasColors.Accent)
+                else -> BorderStroke(1.dp, AtlasColors.CardBorder)
             },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { externalFocused = it.isFocused }
+                .clip(RoundedCornerShape(14.dp))
+                .clickable {
+                    scope.launch {
+                        app.settings.updateServerMode(ServerMode.EXTERNAL)
+                        AtlasServerService.stop(context)
+                    }
+                }
+                .focusable()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -220,24 +238,27 @@ fun SettingsScreen() {
                 Spacer(modifier = Modifier.height(8.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
                         "http://debian:8085",
                         "http://192.168.0.237:8085",
                         "http://100.87.104.11:8085"
                     ).forEach { preset ->
-                        FilterChip(
+                        TvChip(
+                            label = preset.removePrefix("http://"),
                             selected = externalInput.trim().equals(preset, ignoreCase = true),
-                            onClick = { externalInput = preset },
-                            label = { Text(preset.removePrefix("http://"), fontSize = 12.sp) }
+                            onClick = { externalInput = preset }
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
+                    TvPillButton(
+                        text = "Kaydet ve Kullan",
+                        icon = Icons.Default.Save,
+                        primary = true,
                         onClick = {
                             scope.launch {
                                 app.settings.updateExternalUrl(externalInput)
@@ -245,12 +266,12 @@ fun SettingsScreen() {
                                 AtlasServerService.stop(context)
                                 testResult = "Harici sunucu kaydedildi."
                             }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = AtlasColors.Accent)
-                    ) {
-                        Text("Kaydet ve Kullan")
-                    }
-                    OutlinedButton(
+                        }
+                    )
+                    TvPillButton(
+                        text = if (testing) "Test Ediliyor..." else "Bağlantıyı Test Et",
+                        icon = Icons.Default.NetworkCheck,
+                        primary = false,
                         enabled = !testing,
                         onClick = {
                             scope.launch {
@@ -267,9 +288,7 @@ fun SettingsScreen() {
                                 }
                             }
                         }
-                    ) {
-                        Text(if (testing) "Test Ediliyor..." else "Bağlantıyı Test Et", color = Color.White)
-                    }
+                    )
                 }
             }
         }
@@ -285,17 +304,17 @@ fun SettingsScreen() {
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        OutlinedButton(
+        TvPillButton(
+            text = "İzleme Geçmişini Sıfırla",
+            icon = Icons.Default.DeleteOutline,
+            primary = false,
             onClick = {
                 scope.launch {
                     app.settings.clearResumePositions()
                     testResult = "Kaldığı yerden devam etme geçmişi temizlendi."
                 }
-            },
-            border = BorderStroke(1.dp, AtlasColors.CardBorder)
-        ) {
-            Text("İzleme Geçmişini Sıfırla", color = Color.White)
-        }
+            }
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
         Text("Atlas v1.0.0 • app.atlas.tv", color = AtlasColors.TextSecondary, fontSize = 12.sp)

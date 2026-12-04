@@ -16,10 +16,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +34,8 @@ import app.atlas.tv.AtlasApp
 import app.atlas.tv.data.LibraryItem
 import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.ui.components.MediaCard
+import app.atlas.tv.ui.components.TvChip
+import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.launch
 
@@ -68,34 +66,36 @@ fun LibraryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Kitaplığım", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            IconButton(onClick = { scope.launch { reload() } }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Yenile", tint = Color.White)
-            }
+            Text("Kitaplığım", color = Color.White, fontSize = if (isTv) 24.sp else 22.sp, fontWeight = FontWeight.Bold)
+            TvIconButton(
+                icon = Icons.Default.Refresh,
+                contentDescription = "Yenile",
+                onClick = { scope.launch { reload() } },
+                size = 38.dp,
+                iconSize = 18.dp
+            )
         }
+
+        Spacer(modifier = Modifier.height(8.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("all" to "Tümü", "movie" to "Filmler", "series" to "Diziler", "anime" to "Animeler").forEach { (k, l) ->
-                FilterChip(
+                TvChip(
+                    label = l,
                     selected = filter == k,
-                    onClick = { filter = k },
-                    label = { Text(l) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = AtlasColors.Accent,
-                        selectedLabelColor = Color.White
-                    )
+                    onClick = { filter = k }
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         if (loading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -107,15 +107,15 @@ fun LibraryScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = if (isTv) 150.dp else 124.dp),
+                columns = GridCells.Adaptive(minSize = if (isTv) 160.dp else 124.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(filtered, key = { it.id }) { lib ->
                     MediaCard(
                         item = lib.toSummary(),
-                        width = if (isTv) 150.dp else 128.dp,
+                        width = if (isTv) 158.dp else 128.dp,
                         onClick = { onOpenDetails(lib.toSummary()) }
                     )
                 }

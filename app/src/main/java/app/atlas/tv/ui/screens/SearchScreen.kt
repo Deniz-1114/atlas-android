@@ -26,8 +26,6 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
 import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.ui.components.MediaCard
+import app.atlas.tv.ui.components.TvChip
+import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -106,14 +106,37 @@ fun SearchScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 12.dp)
     ) {
-        Text(
-            text = "Ara",
-            color = Color.White,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Ara",
+                color = Color.White,
+                fontSize = if (isTv) 24.sp else 22.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (isTv) {
+                TvPillButton(
+                    text = "Sesli Ara",
+                    icon = Icons.Default.Mic,
+                    primary = true,
+                    onClick = {
+                        runCatching {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Film, dizi veya anime söyleyin")
+                            }
+                            voiceLauncher.launch(intent)
+                        }
+                    }
+                )
+            }
+        }
         Spacer(modifier = Modifier.height(10.dp))
 
         Row(
@@ -132,17 +155,19 @@ fun SearchScreen(
                                 Icon(Icons.Default.Clear, contentDescription = "Temizle", tint = AtlasColors.TextSecondary)
                             }
                         }
-                        IconButton(onClick = {
-                            runCatching {
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
-                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "Film, dizi veya anime söyleyin")
+                        if (!isTv) {
+                            IconButton(onClick = {
+                                runCatching {
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Film, dizi veya anime söyleyin")
+                                    }
+                                    voiceLauncher.launch(intent)
                                 }
-                                voiceLauncher.launch(intent)
+                            }) {
+                                Icon(Icons.Default.Mic, contentDescription = "Sesli Ara", tint = AtlasColors.Accent)
                             }
-                        }) {
-                            Icon(Icons.Default.Mic, contentDescription = "Sesli Ara", tint = AtlasColors.Accent)
                         }
                     }
                 },
@@ -178,14 +203,10 @@ fun SearchScreen(
                 "series" to "Diziler",
                 "anime" to "Animeler"
             ).forEach { (key, label) ->
-                FilterChip(
+                TvChip(
+                    label = label,
                     selected = typeFilter == key,
-                    onClick = { typeFilter = key },
-                    label = { Text(label) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = AtlasColors.Accent,
-                        selectedLabelColor = Color.White
-                    )
+                    onClick = { typeFilter = key }
                 )
             }
         }
@@ -213,15 +234,15 @@ fun SearchScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = if (isTv) 150.dp else 124.dp),
+                columns = GridCells.Adaptive(minSize = if (isTv) 160.dp else 124.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(filtered, key = { "${it.type}:${it.id}" }) { item ->
                     MediaCard(
                         item = item,
-                        width = if (isTv) 150.dp else 128.dp,
+                        width = if (isTv) 158.dp else 128.dp,
                         onClick = { onOpenDetails(item) }
                     )
                 }

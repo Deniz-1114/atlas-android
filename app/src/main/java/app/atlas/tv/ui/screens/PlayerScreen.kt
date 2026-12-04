@@ -3,6 +3,7 @@ package app.atlas.tv.ui.screens
 import android.app.Activity
 import android.net.Uri
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -13,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,19 +33,17 @@ import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +56,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -90,6 +92,9 @@ import app.atlas.tv.AtlasApp
 import app.atlas.tv.data.DiscoveredSource
 import app.atlas.tv.data.LiveSourceInfo
 import app.atlas.tv.data.PlaybackArgs
+import app.atlas.tv.ui.components.TvDialogOptionRow
+import app.atlas.tv.ui.components.TvIconButton
+import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -105,6 +110,8 @@ private data class EmbeddedTrackItem(
 @Composable
 fun PlayerScreen(
     initialArgs: PlaybackArgs,
+    liveChannelQueue: List<PlaybackArgs> = emptyList(),
+    isTv: Boolean = false,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -130,6 +137,25 @@ fun PlayerScreen(
     var availableLiveSources by remember { mutableStateOf<List<LiveSourceInfo>>(emptyList()) }
     var loadingSources by remember { mutableStateOf(false) }
     var selectedSubLang by remember { mutableStateOf("tr") }
+    val playPauseFocus = remember { FocusRequester() }
+
+    fun zapLiveChannel(delta: Int) {
+        if (!currentArgs.isLive || liveChannelQueue.size <= 1) return
+        val idx = liveChannelQueue.indexOfFirst { it.liveChannelId == currentArgs.liveChannelId }
+        val nextIdx = if (idx < 0) 0 else (idx + delta + liveChannelQueue.size) % liveChannelQueue.size
+        availableLiveSources = emptyList()
+        currentArgs = liveChannelQueue[nextIdx]
+        showControls = true
+        reloadNonce++
+    }
+
+    BackHandler(enabled = showControls || showSourcesDialog || showSubtitlesDialog) {
+        when {
+            showSourcesDialog -> showSourcesDialog = false
+            showSubtitlesDialog -> showSubtitlesDialog = false
+            showControls -> showControls = false
+        }
+    }
 
     fun openSourceSwitcher() {
         showSourcesDialog = true
@@ -349,7 +375,10 @@ fun PlayerScreen(
     }
 
     // Auto-hide OSD after 5s when playing
-    LaunchedEffect(showControls, isPlaying) {
+    LaunchedEffect(showControls, isPlaying, showSourcesDialog, showSubtitlesDialog) {
+        if (showControls && isTv && !showSourcesDialog && !showSubtitlesDialog && errorMsg == null) {
+            runCatching { playPauseFocus.requestFocus() }
+        }
         if (showControls && isPlaying && !showSourcesDialog && !showSubtitlesDialog) {
             delay(5000)
             showControls = false
@@ -374,16 +403,52 @@ fun PlayerScreen(
                             } else false
                         }
                         Key.DirectionLeft -> {
-                            if (!showControls && !currentArgs.isLive) {
-                                exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                            if (!showControls) {
+                                if (!currentArgs.isLive) {
+                                    exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                                }
                                 showControls = true
                                 true
                             } else false
                         }
                         Key.DirectionRight -> {
-                            if (!showControls && !currentArgs.isLive) {
-                                exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
+                            if (!showControls) {
+                                if (!currentArgs.isLive) {
+                                    exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
+                                }
                                 showControls = true
+                                true
+                            } else false
+                        }
+                        Key.DirectionUp -> {
+                            if (!showControls) {
+                                if (currentArgs.isLive && liveChannelQueue.size > 1) {
+                                    zapLiveChannel(-1)
+                                } else {
+                                    showControls = true
+                                }
+                                true
+                            } else false
+                        }
+                        Key.DirectionDown -> {
+                            if (!showControls) {
+                                if (currentArgs.isLive && liveChannelQueue.size > 1) {
+                                    zapLiveChannel(1)
+                                } else {
+                                    showControls = true
+                                }
+                                true
+                            } else false
+                        }
+                        Key.ChannelUp -> {
+                            if (currentArgs.isLive) {
+                                zapLiveChannel(-1)
+                                true
+                            } else false
+                        }
+                        Key.ChannelDown -> {
+                            if (currentArgs.isLive) {
+                                zapLiveChannel(1)
                                 true
                             } else false
                         }
@@ -391,6 +456,44 @@ fun PlayerScreen(
                             if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                             showControls = true
                             true
+                        }
+                        Key.MediaPlay -> {
+                            exoPlayer.play()
+                            showControls = true
+                            true
+                        }
+                        Key.MediaPause -> {
+                            exoPlayer.pause()
+                            showControls = true
+                            true
+                        }
+                        Key.MediaRewind -> {
+                            if (!currentArgs.isLive) {
+                                exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                                showControls = true
+                                true
+                            } else false
+                        }
+                        Key.MediaFastForward -> {
+                            if (!currentArgs.isLive) {
+                                exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
+                                showControls = true
+                                true
+                            } else false
+                        }
+                        Key.Menu, Key.Info -> {
+                            if (ev.key == Key.Menu && currentArgs.isLive) {
+                                openSourceSwitcher()
+                            } else {
+                                showControls = !showControls
+                            }
+                            true
+                        }
+                        Key.Captions -> {
+                            if (!currentArgs.isLive) {
+                                showSubtitlesDialog = true
+                                true
+                            } else false
                         }
                         else -> false
                     }
@@ -432,15 +535,24 @@ fun PlayerScreen(
                     Text(errorMsg.orEmpty(), color = AtlasColors.TextSecondary, fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TextButton(onClick = { reloadNonce++ }) {
-                            Text("Tekrar Dene", color = AtlasColors.Sky)
-                        }
-                        TextButton(onClick = { openSourceSwitcher() }) {
-                            Text("Başka Kaynak Seç", color = AtlasColors.Accent)
-                        }
-                        TextButton(onClick = onBack) {
-                            Text("Geri Dön", color = Color.White)
-                        }
+                        TvPillButton(
+                            text = "Tekrar Dene",
+                            icon = Icons.Default.Refresh,
+                            primary = true,
+                            onClick = { reloadNonce++ }
+                        )
+                        TvPillButton(
+                            text = "Başka Kaynak Seç",
+                            icon = Icons.Default.Tune,
+                            primary = false,
+                            onClick = { openSourceSwitcher() }
+                        )
+                        TvPillButton(
+                            text = "Geri Dön",
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            primary = false,
+                            onClick = onBack
+                        )
                     }
                 }
             }
@@ -463,17 +575,21 @@ fun PlayerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopStart)
-                        .padding(16.dp)
+                        .padding(horizontal = if (isTv) 24.dp else 16.dp, vertical = 16.dp)
                 ) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Geri", tint = Color.White)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    TvIconButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Geri",
+                        onClick = onBack,
+                        size = 42.dp,
+                        iconSize = 20.dp
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = currentArgs.title,
                             color = Color.White,
-                            fontSize = 18.sp,
+                            fontSize = if (isTv) 21.sp else 18.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -490,28 +606,44 @@ fun PlayerScreen(
                             Text(
                                 text = subtitleDisplay,
                                 color = AtlasColors.Sky,
-                                fontSize = 13.sp,
+                                fontSize = if (isTv) 14.sp else 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    // Live TV source switcher + resync buttons
-                    if (currentArgs.isLive) {
-                        IconButton(onClick = { openSourceSwitcher() }) {
-                            Icon(Icons.Default.Tune, contentDescription = "Yayın Sağlayıcısı Seç", tint = Color.White)
-                        }
-                        IconButton(onClick = { reloadNonce++ }) {
-                            Icon(Icons.Default.Sync, contentDescription = "Yeniden Senkronize Et", tint = Color.White)
-                        }
-                    } else {
-                        // VOD-only controls: Source/Mirror & Subtitle
-                        IconButton(onClick = { openSourceSwitcher() }) {
-                            Icon(Icons.Default.Tune, contentDescription = "Kaynak ve Ses", tint = Color.White)
-                        }
-                        IconButton(onClick = { showSubtitlesDialog = true }) {
-                            Icon(Icons.Default.ClosedCaption, contentDescription = "Altyazı", tint = Color.White)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (currentArgs.isLive) {
+                            TvPillButton(
+                                text = "Kaynak",
+                                icon = Icons.Default.Tune,
+                                primary = false,
+                                onClick = { openSourceSwitcher() },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                            TvPillButton(
+                                text = "Senkron",
+                                icon = Icons.Default.Sync,
+                                primary = false,
+                                onClick = { reloadNonce++ },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                        } else {
+                            TvPillButton(
+                                text = "Kaynak",
+                                icon = Icons.Default.Tune,
+                                primary = false,
+                                onClick = { openSourceSwitcher() },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            )
+                            TvPillButton(
+                                text = "Altyazı",
+                                icon = Icons.Default.ClosedCaption,
+                                primary = false,
+                                onClick = { showSubtitlesDialog = true },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                            )
                         }
                     }
                 }
@@ -523,31 +655,31 @@ fun PlayerScreen(
                     modifier = Modifier.align(Alignment.Center)
                 ) {
                     if (!currentArgs.isLive) {
-                        IconButton(
+                        TvIconButton(
+                            icon = Icons.Default.FastRewind,
+                            contentDescription = "-10sn",
                             onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) },
-                            modifier = Modifier.size(52.dp)
-                        ) {
-                            Icon(Icons.Default.FastRewind, contentDescription = "-10sn", tint = Color.White, modifier = Modifier.size(36.dp))
-                        }
-                    }
-                    IconButton(
-                        onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
-                        modifier = Modifier.size(68.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = "Oynat/Duraklat",
-                            tint = Color.White,
-                            modifier = Modifier.size(52.dp)
+                            size = 54.dp,
+                            iconSize = 30.dp
                         )
                     }
+                    TvIconButton(
+                        icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = "Oynat/Duraklat",
+                        onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
+                        size = 70.dp,
+                        iconSize = 40.dp,
+                        containerColor = AtlasColors.Accent.copy(alpha = 0.85f),
+                        modifier = Modifier.focusRequester(playPauseFocus)
+                    )
                     if (!currentArgs.isLive) {
-                        IconButton(
+                        TvIconButton(
+                            icon = Icons.Default.FastForward,
+                            contentDescription = "+10sn",
                             onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L) },
-                            modifier = Modifier.size(52.dp)
-                        ) {
-                            Icon(Icons.Default.FastForward, contentDescription = "+10sn", tint = Color.White, modifier = Modifier.size(36.dp))
-                        }
+                            size = 54.dp,
+                            iconSize = 30.dp
+                        )
                     }
                 }
 
@@ -557,7 +689,7 @@ fun PlayerScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomStart)
-                            .padding(horizontal = 20.dp, vertical = 14.dp)
+                            .padding(horizontal = if (isTv) 24.dp else 20.dp, vertical = 14.dp)
                     ) {
                         Slider(
                             value = positionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
@@ -574,36 +706,52 @@ fun PlayerScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("${formatTime(positionMs)} / ${formatTime(durationMs)}", color = Color.White, fontSize = 12.sp)
+                            Text("${formatTime(positionMs)} / ${formatTime(durationMs)}", color = Color.White, fontSize = 13.sp)
                             if (currentArgs.mediaType != "movie" && currentArgs.episode < currentArgs.totalEpisodes) {
-                                TextButton(onClick = {
-                                    val nextEp = currentArgs.episode + 1
-                                    currentArgs = currentArgs.copy(
-                                        episode = nextEp,
-                                        subtitle = "S${currentArgs.season} • E$nextEp"
-                                    )
-                                }) {
-                                    Text("Sonraki Bölüm", color = AtlasColors.Accent, fontWeight = FontWeight.Bold)
-                                    Icon(Icons.Default.SkipNext, contentDescription = null, tint = AtlasColors.Accent)
-                                }
+                                TvPillButton(
+                                    text = "Sonraki Bölüm",
+                                    icon = Icons.Default.SkipNext,
+                                    primary = true,
+                                    onClick = {
+                                        val nextEp = currentArgs.episode + 1
+                                        currentArgs = currentArgs.copy(
+                                            episode = nextEp,
+                                            subtitle = "S${currentArgs.season} • E$nextEp"
+                                        )
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                                )
                             }
                         }
                     }
                 } else if (currentArgs.isLive) {
-                    Surface(
-                        color = AtlasColors.Accent,
-                        shape = RoundedCornerShape(6.dp),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
+                            .fillMaxWidth()
                             .align(Alignment.BottomStart)
-                            .padding(20.dp)
+                            .padding(horizontal = if (isTv) 24.dp else 20.dp, vertical = 18.dp)
                     ) {
-                        Text(
-                            text = "● CANLI YAYIN",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
+                        Surface(
+                            color = AtlasColors.Accent,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = "● CANLI YAYIN",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        if (isTv && liveChannelQueue.size > 1) {
+                            Text(
+                                text = "CH+ / CH- veya ▲/▼ Kanal Değiştir • Menü: Kaynak Seç",
+                                color = AtlasColors.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
                 }
             }
@@ -624,20 +772,17 @@ fun PlayerScreen(
                             Spacer(modifier = Modifier.height(4.dp))
                         }
                         items(audioTracks) { tr ->
-                            Surface(
+                            TvDialogOptionRow(
+                                text = tr.label,
+                                selected = tr.selected,
                                 onClick = {
                                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                                         .buildUpon()
                                         .setOverrideForType(TrackSelectionOverride(tr.group, tr.trackIndex))
                                         .build()
                                     showSourcesDialog = false
-                                },
-                                color = if (tr.selected) AtlasColors.Accent.copy(alpha = 0.25f) else Color.Transparent,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(tr.label, color = Color.White, modifier = Modifier.padding(10.dp))
-                            }
+                                }
+                            )
                         }
                         item {
                             HorizontalDivider(color = AtlasColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))
@@ -651,7 +796,7 @@ fun PlayerScreen(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
 
                     if (loadingSources) {
@@ -664,23 +809,15 @@ fun PlayerScreen(
                         }
                     } else if (currentArgs.isLive) {
                         item {
-                            Surface(
+                            TvDialogOptionRow(
+                                text = "Otomatik (Önerilen • Senkron Kontrollü)",
+                                selected = currentArgs.provider.isBlank(),
                                 onClick = {
                                     currentArgs = currentArgs.copy(provider = "")
                                     reloadNonce++
                                     showSourcesDialog = false
-                                },
-                                color = if (currentArgs.provider.isBlank())
-                                    AtlasColors.Accent.copy(alpha = 0.25f) else Color.Transparent,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    "Otomatik (Önerilen • Senkron Kontrollü)",
-                                    color = Color.White,
-                                    modifier = Modifier.padding(10.dp)
-                                )
-                            }
+                                }
+                            )
                         }
                         if (availableLiveSources.isEmpty()) {
                             item {
@@ -692,22 +829,16 @@ fun PlayerScreen(
                                 val q = src.quality.ifBlank { "HD" }
                                 val label = "${src.name} • $q • $statusDot"
                                 val selected = currentArgs.provider.equals(src.name, ignoreCase = true)
-                                Surface(
+                                TvDialogOptionRow(
+                                    text = label,
+                                    selected = selected,
+                                    textColor = if (src.alive) Color.White else AtlasColors.TextSecondary,
                                     onClick = {
                                         currentArgs = currentArgs.copy(provider = src.name)
                                         reloadNonce++
                                         showSourcesDialog = false
-                                    },
-                                    color = if (selected) AtlasColors.Accent.copy(alpha = 0.25f) else Color.Transparent,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (src.alive) Color.White else AtlasColors.TextSecondary,
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
+                                    }
+                                )
                             }
                         }
                     } else if (availableSources.isEmpty()) {
@@ -718,7 +849,9 @@ fun PlayerScreen(
                         items(availableSources) { src ->
                             val label = "${src.providerName} • ${src.quality.ifBlank { "HD" }}" +
                                 (if (src.audioLabel.isNotBlank()) " • ${src.audioLabel}" else "")
-                            Surface(
+                            TvDialogOptionRow(
+                                text = label,
+                                selected = currentArgs.provider == src.providerId && currentArgs.audio == src.audioType,
                                 onClick = {
                                     scope.launch {
                                         app.settings.saveResumePosition(
@@ -732,20 +865,14 @@ fun PlayerScreen(
                                         )
                                         showSourcesDialog = false
                                     }
-                                },
-                                color = if (currentArgs.provider == src.providerId && currentArgs.audio == src.audioType)
-                                    AtlasColors.Accent.copy(alpha = 0.25f) else Color.Transparent,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(label, color = Color.White, modifier = Modifier.padding(10.dp))
-                            }
+                                }
+                            )
                         }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showSourcesDialog = false }) { Text("Kapat", color = Color.White) }
+                TvPillButton(text = "Kapat", onClick = { showSourcesDialog = false })
             }
         )
     }
@@ -757,12 +884,13 @@ fun PlayerScreen(
             containerColor = AtlasColors.Surface,
             title = { Text("Altyazı Seçimi", color = Color.White) },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (subtitleTracks.isNotEmpty()) {
                         Text("Yayın Altyazıları", color = AtlasColors.Sky, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Spacer(modifier = Modifier.height(4.dp))
                         subtitleTracks.forEach { tr ->
-                            Surface(
+                            TvDialogOptionRow(
+                                text = tr.label,
+                                selected = tr.selected,
                                 onClick = {
                                     exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
                                         .buildUpon()
@@ -770,19 +898,16 @@ fun PlayerScreen(
                                         .setOverrideForType(TrackSelectionOverride(tr.group, tr.trackIndex))
                                         .build()
                                     showSubtitlesDialog = false
-                                },
-                                color = if (tr.selected) AtlasColors.Accent.copy(alpha = 0.25f) else Color.Transparent,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(tr.label, color = Color.White, modifier = Modifier.padding(10.dp))
-                            }
+                                }
+                            )
                         }
                         HorizontalDivider(color = AtlasColors.CardBorder, modifier = Modifier.padding(vertical = 8.dp))
                     }
 
                     listOf("tr" to "Türkçe (Otomatik)", "en" to "İngilizce", "off" to "Altyazı Kapalı").forEach { (code, name) ->
-                        Surface(
+                        TvDialogOptionRow(
+                            text = name,
+                            selected = selectedSubLang == code,
                             onClick = {
                                 scope.launch {
                                     app.settings.saveResumePosition(
@@ -804,18 +929,13 @@ fun PlayerScreen(
                                     }
                                     showSubtitlesDialog = false
                                 }
-                            },
-                            color = if (selectedSubLang == code) AtlasColors.Accent.copy(alpha = 0.25f) else Color.Transparent,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(name, color = Color.White, modifier = Modifier.padding(10.dp))
-                        }
+                            }
+                        )
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showSubtitlesDialog = false }) { Text("Kapat", color = Color.White) }
+                TvPillButton(text = "Kapat", onClick = { showSubtitlesDialog = false })
             }
         )
     }
