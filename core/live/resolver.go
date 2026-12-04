@@ -1,11 +1,15 @@
 package live
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
+	"log"
+	"math"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -96,15 +100,20 @@ func makeLiveEntry(name, title, rawURL string, headers map[string]string) *provi
 }
 
 func (m *Manager) probeLiveStream(ctx context.Context, src *providers.StreamSource) bool {
+	alive, _ := m.probeLiveCandidate(ctx, src, false)
+	return alive
+}
+
+func (m *Manager) probeLiveCandidate(ctx context.Context, src *providers.StreamSource, checkSync bool) (bool, bool) {
 	if src == nil || strings.TrimSpace(src.URL) == "" {
-		return false
+		return false, false
 	}
-	pctx, cancel := context.WithTimeout(ctx, 3000*time.Millisecond)
+	pctx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(pctx, http.MethodGet, src.URL, nil)
 	if err != nil {
-		return false
+		return false, false
 	}
 	req.Header.Set("User-Agent", DefaultUserAgent)
 	for k, v := range src.Headers {
@@ -115,28 +124,205 @@ func (m *Manager) probeLiveStream(ctx context.Context, src *providers.StreamSour
 
 	resp, err := m.probeClient.Do(req)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
-		return false
+		return false, false
 	}
 
-	buf := make([]byte, 512)
-	n, _ := io.ReadAtLeast(resp.Body, buf, 1)
-	if n == 0 {
-		return false
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil && len(raw) == 0 {
+		return false, false
 	}
-	head := strings.TrimSpace(strings.TrimPrefix(string(buf[:n]), "\xef\xbb\xbf"))
+	if len(raw) == 0 {
+		return false, false
+	}
+	head := strings.TrimSpace(strings.TrimPrefix(string(raw), "\xef\xbb\xbf"))
 	lowerHead := strings.ToLower(head)
 	if strings.Contains(lowerHead, "<html") || strings.Contains(lowerHead, "<!doctype") {
-		return false
+		return false, false
 	}
+	isHLSManifest := strings.Contains(head, "#EXTM3U")
 	if strings.Contains(strings.ToLower(src.URL), ".m3u8") || strings.Contains(strings.ToLower(src.URL), "/sunshine/") {
-		return strings.Contains(head, "#EXTM3U")
+		if !isHLSManifest {
+			return false, false
+		}
 	}
-	return true
+
+	if checkSync && isHLSManifest {
+		finalManifestURL := src.URL
+		if resp.Request != nil && resp.Request.URL != nil {
+			finalManifestURL = resp.Request.URL.String()
+		}
+		if skew, bad := m.checkHLSAVSync(pctx, finalManifestURL, head, src.Headers); bad {
+			log.Printf("[LIVE-SYNC] Demoting %q (%s): A/V PTS skew %.2fs > 1.5s", src.Name, src.Title, skew)
+			return true, true
+		}
+	}
+
+	return true, false
+}
+
+func firstNonCommentLine(playlist string) string {
+	for _, line := range strings.Split(playlist, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		return t
+	}
+	return ""
+}
+
+func resolveRelativeURL(baseStr, refStr string) string {
+	b, err := url.Parse(baseStr)
+	if err != nil {
+		return refStr
+	}
+	r, err := url.Parse(refStr)
+	if err != nil {
+		return refStr
+	}
+	return b.ResolveReference(r).String()
+}
+
+func (m *Manager) fetchLimited(ctx context.Context, targetURL string, headers map[string]string, limit int64) ([]byte, string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("User-Agent", DefaultUserAgent)
+	for k, v := range headers {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
+	}
+	resp, err := m.probeClient.Do(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+		return nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	finalURL := targetURL
+	if resp.Request != nil && resp.Request.URL != nil {
+		finalURL = resp.Request.URL.String()
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if err != nil && len(data) == 0 {
+		return nil, "", err
+	}
+	return data, finalURL, nil
+}
+
+func (m *Manager) checkHLSAVSync(ctx context.Context, manifestURL, manifestBody string, headers map[string]string) (float64, bool) {
+	plURL := manifestURL
+	plBody := manifestBody
+
+	// If master playlist, follow first variant playlist
+	if strings.Contains(plBody, "#EXT-X-STREAM-INF") {
+		varRef := firstNonCommentLine(plBody)
+		if varRef == "" {
+			return 0, false
+		}
+		varURL := resolveRelativeURL(plURL, varRef)
+		raw, finalVarURL, err := m.fetchLimited(ctx, varURL, headers, 64*1024)
+		if err != nil {
+			return 0, false
+		}
+		plURL = finalVarURL
+		plBody = string(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf")))
+	}
+
+	segRef := firstNonCommentLine(plBody)
+	if segRef == "" {
+		return 0, false
+	}
+	segURL := resolveRelativeURL(plURL, segRef)
+	segBytes, _, err := m.fetchLimited(ctx, segURL, headers, 384*1024)
+	if err != nil || len(segBytes) < 188*8 {
+		return 0, false
+	}
+	return checkMPEGTSAVSync(segBytes)
+}
+
+func parseTSPacketPTS(b []byte) float64 {
+	v := (uint64((b[0]>>1)&0x07) << 30) |
+		(uint64(b[1]) << 22) |
+		(uint64((b[2]>>1)&0x7F) << 15) |
+		(uint64(b[3]) << 7) |
+		uint64((b[4]>>1)&0x7F)
+	return float64(v) / 90000.0
+}
+
+// checkMPEGTSAVSync scans 188-byte MPEG-TS packets and detects large Audio vs Video PTS skew (>1.5s).
+func checkMPEGTSAVSync(data []byte) (float64, bool) {
+	start := bytes.IndexByte(data, 0x47)
+	if start < 0 {
+		return 0, false
+	}
+	hasVideo := false
+	hasAudio := false
+	var firstVideoPTS, firstAudioPTS float64
+
+	for off := start; off+188 <= len(data); off += 188 {
+		if data[off] != 0x47 {
+			// Resync if needed
+			next := bytes.IndexByte(data[off:], 0x47)
+			if next < 0 {
+				break
+			}
+			off += next - 188
+			continue
+		}
+		pusi := (data[off+1] >> 6) & 1
+		if pusi == 0 {
+			continue
+		}
+		afc := (data[off+3] >> 4) & 3
+		pos := off + 4
+		if afc == 2 || afc == 3 {
+			if pos >= off+188 {
+				continue
+			}
+			pos += 1 + int(data[pos])
+		}
+		if pos+14 > off+188 {
+			continue
+		}
+		if data[pos] != 0x00 || data[pos+1] != 0x00 || data[pos+2] != 0x01 {
+			continue
+		}
+		sid := data[pos+3]
+		ptsFlag := (data[pos+7] >> 6) & 2
+		if ptsFlag == 0 {
+			continue
+		}
+		pts := parseTSPacketPTS(data[pos+9 : pos+14])
+		if sid >= 0xE0 && sid <= 0xEF && !hasVideo {
+			firstVideoPTS = pts
+			hasVideo = true
+		} else if sid >= 0xC0 && sid <= 0xDF && !hasAudio {
+			firstAudioPTS = pts
+			hasAudio = true
+		}
+		if hasVideo && hasAudio {
+			break
+		}
+	}
+
+	if !hasVideo || !hasAudio {
+		return 0, false
+	}
+	diff := math.Abs(firstVideoPTS - firstAudioPTS)
+	const wrapSec = 8589934592.0 / 90000.0
+	if diff > wrapSec/2 {
+		diff = math.Abs(diff - wrapSec)
+	}
+	return diff, diff > 1.5
 }
 
 func (m *Manager) collectCandidates(ctx context.Context, targetID string) (*Channel, []providers.StreamSource) {
@@ -300,28 +486,37 @@ func (m *Manager) ResolveChannel(ctx context.Context, targetID, preferredSource 
 		}
 	}
 
-	// Probe candidates in parallel (preserving relative priority order of alive vs unverified)
+	// Probe candidates in parallel (prioritizing synced alive streams over desynced/unverified ones)
+	checkSync := len(candidates) > 1
 	aliveFlags := make([]bool, len(candidates))
+	desyncFlags := make([]bool, len(candidates))
 	var wg sync.WaitGroup
 	for i := range candidates {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			aliveFlags[idx] = m.probeLiveStream(ctx, &candidates[idx])
+			aliveFlags[idx], desyncFlags[idx] = m.probeLiveCandidate(ctx, &candidates[idx], checkSync)
 		}(i)
 	}
 	wg.Wait()
 
-	var alive, fallback []providers.StreamSource
+	var syncedAlive, desyncAlive, fallback []providers.StreamSource
 	for i, c := range candidates {
 		if aliveFlags[i] {
-			alive = append(alive, c)
+			if desyncFlags[i] {
+				desyncAlive = append(desyncAlive, c)
+			} else {
+				syncedAlive = append(syncedAlive, c)
+			}
 		} else {
 			fallback = append(fallback, c)
 		}
 	}
 
-	ordered := append(alive, fallback...)
+	ordered := make([]providers.StreamSource, 0, len(candidates))
+	ordered = append(ordered, syncedAlive...)
+	ordered = append(ordered, desyncAlive...)
+	ordered = append(ordered, fallback...)
 	res := &providers.StreamResult{
 		Primary: ordered[0],
 	}
