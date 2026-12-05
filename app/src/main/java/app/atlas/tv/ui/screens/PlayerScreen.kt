@@ -6,7 +6,6 @@ import android.net.Uri
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -122,7 +121,8 @@ private data class EmbeddedTrackItem(
     val selected: Boolean
 )
 
-@OptIn(UnstableApi::class, ExperimentalLayoutApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlayerScreen(
     initialArgs: PlaybackArgs,
