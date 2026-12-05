@@ -11,11 +11,12 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
 - **Soft Sunrise Design & Universal Phone / Google TV UI**
   - Midnight-navy & Soft Sunrise palette with touch-optimized bottom navigation on Android phones/tablets and a D-pad-friendly side navigation rail with focus highlights on **Chromecast with Google TV** / Android TV.
   - Built-in **Voice Search**, **Recent Searches**, and **Trending** discovery on both TV remotes and phones.
-  - **Local User Profiles**: Create and switch profiles with separate *Continue Watching*, *Favorite Live Channels*, and *Recent Searches*.
+  - **Local User Profiles**: Create and switch profiles with separate *Continue Watching*, *Favorite Live Channels*, watchlists, history, collections, and playback preferences. Optional 4–12 digit PIN protection guards profile switching; adult-content metadata can be allowed per protected profile.
+  - **Home Personalization**: Reorder or hide discovery carousels and browse by genre. Search can optionally verify that results have playable sources.
 - **Hybrid Server Architecture (Settings)**
   - **On-Device Mode (Default):** Runs the Go media engine directly inside the app via a background Foreground Service (`127.0.0.1:8085`) — zero external server required.
   - **LAN Sharing (`0.0.0.0:8085`):** Optionally expose your phone's embedded server on your local Wi-Fi. Set your own username and password in Settings before enabling LAN sharing; loopback access used by Atlas itself remains available without credentials. Basic Auth over HTTP is not encrypted, so use this only on a trusted network.
-  - **Profile Data:** Per-profile VOD watchlist, viewing history, named VOD collections, playback preferences, and EPG reminders. Create collections in **Library** and add titles from their detail pages. Settings can export/import a JSON backup; LAN credentials, offline-download records, and local subtitle document URIs are intentionally excluded. Restored profiles must reselect any local subtitle files.
+  - **Profile Data:** Per-profile VOD watchlist, viewing history, named VOD collections, playback preferences, and EPG reminders. Create collections in **Library** and add titles from their detail pages. Settings can export/import a JSON backup; LAN credentials, parental-control settings, offline-download records, and local subtitle document URIs are intentionally excluded. Restored profiles must reselect any local subtitle files and set PIN protection again if desired.
   - **External Server Mode:** Point Atlas to a dedicated home server (e.g. `http://debian:8085`, a LAN IP, or a Tailscale address) with automatic LAN/Tailscale server discovery and a built-in connection tester.
   - **Update Checker:** Check for the latest GitHub Release directly from **Settings**.
 - **Movies, Series & Anime Discovery**
@@ -24,11 +25,13 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
   - **Library (`Kitaplık`)**: Filter by type, sort by added order / title / year, quick-remove in edit mode, and manage **Offline Downloads** on phones/tablets.
   - **Google TV "Watch Next"**: Syncs your *Continue Watching* progress directly to the Android TV / Google TV home screen.
 - **Live TV + Native Turkish EPG**
-  - 380+ channels organized by category with **Favorite Channels**, real-time **Now / Next** program progress, a multi-channel EPG schedule view, optional reminders five minutes before upcoming programmes, and D-pad channel zapping (`▲/▼` or `CH+ / CH-`).
+  - 380+ channels organized by category with **Favorite Channels**, real-time **Now / Next** program progress, a full-screen six-hour EPG timeline synchronized across channels, tap-to-toggle programme reminders, and D-pad channel zapping (`▲/▼` or `CH+ / CH-`).
   - Automatic Live TV reconnect and source fallback on stream errors.
 - **Media3 ExoPlayer**
   - Hardware-accelerated HLS & MP4/MKV playback, plus offline local playback on phones/tablets.
   - **Skip Intro (`+85s`)** on series & anime episodes, configurable **Auto-Next Episode** with season-boundary progression, **Aspect Ratio / Zoom** (`Sığdır` / `Doldur` / `16:9`), and profile-saved **Playback Speed** (`0.75x`–`2.0x`) and subtitle language.
+  - Per-profile subtitle appearance controls for text scale, background treatment, and vertical position.
+  - Rate the selected provider as **working** or **problematic** in the source picker. Feedback counts are stored per profile and shown beside sources to help compare reliability.
   - **Picture-in-Picture (PiP)** support on Android phones and tablets.
   - In-player **Source / Mirror & Audio Track Switcher**, embedded/external **Turkish / English Subtitle** support, and per-profile local `.srt` / `.vtt` subtitle file selection. You can replace or remove a selected local subtitle from the player.
 

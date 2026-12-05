@@ -27,6 +27,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,12 +50,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
 import app.atlas.tv.R
+import app.atlas.tv.data.ProfileProtection
 import app.atlas.tv.data.AtlasSettings
 import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.data.PlaybackArgs
 import app.atlas.tv.data.ServerMode
 import app.atlas.tv.data.TMDBHomeResponse
 import app.atlas.tv.data.UserProfile
+import app.atlas.tv.ui.components.AtlasStateMessage
 import app.atlas.tv.ui.components.ContinueWatchingCarousel
 import app.atlas.tv.ui.components.HeroBanner
 import app.atlas.tv.ui.components.MediaCarousel
@@ -102,6 +107,8 @@ fun HomeScreen(
     val watchlist by app.settings.watchlistFlow.collectAsState(initial = emptyList())
     val profiles by app.settings.profilesFlow.collectAsState(initial = listOf(UserProfile()))
     val activeProfileId by app.settings.activeProfileIdFlow.collectAsState(initial = "default")
+    val profileProtection by app.settings.activeProfileProtectionFlow.collectAsState(initial = ProfileProtection())
+    val homeSectionOrder by app.settings.homeSectionOrderFlow.collectAsState(initial = listOf("library", "trending", "popular_movies", "popular_series", "popular_anime", "top_movies", "top_series"))
     val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
     val scope = rememberCoroutineScope()
 
@@ -111,6 +118,9 @@ fun HomeScreen(
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var profileSwitchTarget by remember { mutableStateOf<UserProfile?>(null) }
+    var profileSwitchPin by remember { mutableStateOf("") }
+    var profileSwitchError by remember { mutableStateOf<String?>(null) }
     var newProfileName by remember { mutableStateOf("") }
     val heroPlayFocus = remember { FocusRequester() }
 
@@ -222,42 +232,28 @@ fun HomeScreen(
                 }
             }
         } else if (errorMsg != null && homeData == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(24.dp)
-                ) {
-                    Text(
-                        text = "Sunucu Bağlantı Hatası",
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = errorMsg.orEmpty(),
-                        color = AtlasColors.TextSecondary,
-                        fontSize = 13.sp
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TvPillButton(
-                            text = "Tekrar Dene",
-                            icon = Icons.Default.Refresh,
-                            primary = true,
-                            onClick = { scope.launch { loadData(withStartupRetry = false) } }
-                        )
-                        TvPillButton(
-                            text = "Sunucu Ayarları",
-                            icon = Icons.Default.Settings,
-                            primary = false,
-                            onClick = onOpenSettings
-                        )
-                    }
-                }
-            }
+            AtlasStateMessage(
+                title = "Sunucu bağlantı hatası",
+                message = errorMsg.orEmpty(),
+                isError = true,
+                actionLabel = "Tekrar Dene",
+                onAction = { scope.launch { loadData(withStartupRetry = false) } },
+                secondaryActionLabel = "Sunucu Ayarları",
+                onSecondaryAction = onOpenSettings
+            )
         } else {
-            val data = homeData ?: return
+            val sourceData = homeData ?: return
+            val data = remember(sourceData, profileProtection.adultContentAllowed) {
+                if (profileProtection.adultContentAllowed) sourceData else sourceData.copy(
+                    hero = sourceData.hero?.takeUnless { it.isAdult == true },
+                    trending = sourceData.trending.filterNot { it.isAdult == true },
+                    popularMovies = sourceData.popularMovies.filterNot { it.isAdult == true },
+                    popularSeries = sourceData.popularSeries.filterNot { it.isAdult == true },
+                    popularAnime = sourceData.popularAnime.filterNot { it.isAdult == true },
+                    topRatedMovies = sourceData.topRatedMovies.filterNot { it.isAdult == true },
+                    topRatedSeries = sourceData.topRatedSeries.filterNot { it.isAdult == true }
+                )
+            }
             val allUnique = remember(data) {
                 (data.trending + data.popularMovies + data.popularSeries + data.popularAnime + data.topRatedMovies + data.topRatedSeries)
                     .distinctBy { "${it.type}:${it.id}" }
@@ -285,6 +281,16 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
+                if (continueWatching.isNotEmpty()) {
+                    item(key = "continue_watching", contentType = "carousel") {
+                        ContinueWatchingCarousel(
+                            items = continueWatching,
+                            onResumeClick = { entry -> onPlayNow(entry.toPlaybackArgs()) },
+                            onRemoveClick = { entry -> scope.launch { app.settings.removeContinueWatching(entry.key) } },
+                            isTv = isTv
+                        )
+                    }
+                }
                 data.hero?.let { hero ->
                     item(key = "hero", contentType = "hero") {
                         HeroBanner(
@@ -311,16 +317,6 @@ fun HomeScreen(
                     }
                 }
 
-                if (continueWatching.isNotEmpty()) {
-                    item(key = "continue_watching", contentType = "carousel") {
-                        ContinueWatchingCarousel(
-                            items = continueWatching,
-                            onResumeClick = { entry -> onPlayNow(entry.toPlaybackArgs()) },
-                            onRemoveClick = { entry -> scope.launch { app.settings.removeContinueWatching(entry.key) } },
-                            isTv = isTv
-                        )
-                    }
-                }
                 if (watchlist.isNotEmpty()) {
                     item(key = "watchlist", contentType = "carousel") {
                         MediaCarousel("İzleme Listem", watchlist, onOpenDetails, isTv)
@@ -390,64 +386,54 @@ fun HomeScreen(
                         }
                     }
                 } else {
-                    if (libraryItems.isNotEmpty()) {
-                        item(key = "library", contentType = "carousel") {
-                            MediaCarousel("Kitaplığım", libraryItems, onOpenDetails, isTv)
+                    homeSectionOrder.forEach { sectionId ->
+                        when (sectionId) {
+                            "library" -> if (libraryItems.isNotEmpty()) item(key = "library", contentType = "carousel") {
+                                MediaCarousel("Kitaplığım", libraryItems, onOpenDetails, isTv)
+                            }
+                            "trending" -> item(key = "trending", contentType = "carousel") {
+                                MediaCarousel(
+                                    title = "Haftanın Trendleri", items = data.trending,
+                                    onItemClick = onOpenDetails, isTv = isTv,
+                                    onSeeAllClick = { onOpenCatalog("Haftanın Trendleri", "trending", "", 0) }
+                                )
+                            }
+                            "popular_movies" -> item(key = "pop_movies", contentType = "carousel") {
+                                MediaCarousel(
+                                    title = "Popüler Filmler", items = data.popularMovies,
+                                    onItemClick = onOpenDetails, isTv = isTv,
+                                    onSeeAllClick = { onOpenCatalog("Popüler Filmler", "popular_movies", "movie", 0) }
+                                )
+                            }
+                            "popular_series" -> item(key = "pop_series", contentType = "carousel") {
+                                MediaCarousel(
+                                    title = "Popüler Diziler", items = data.popularSeries,
+                                    onItemClick = onOpenDetails, isTv = isTv,
+                                    onSeeAllClick = { onOpenCatalog("Popüler Diziler", "popular_series", "series", 0) }
+                                )
+                            }
+                            "popular_anime" -> item(key = "pop_anime", contentType = "carousel") {
+                                MediaCarousel(
+                                    title = "Popüler Animeler", items = data.popularAnime,
+                                    onItemClick = onOpenDetails, isTv = isTv,
+                                    onSeeAllClick = { onOpenCatalog("Popüler Animeler", "popular_anime", "anime", 0) }
+                                )
+                            }
+                            "top_movies" -> item(key = "top_movies", contentType = "carousel") {
+                                MediaCarousel(
+                                    title = "En Yüksek Puanlı Filmler", items = data.topRatedMovies,
+                                    onItemClick = onOpenDetails, isTv = isTv,
+                                    onSeeAllClick = { onOpenCatalog("En Yüksek Puanlı Filmler", "top_rated_movies", "movie", 0) }
+                                )
+                            }
+                            "top_series" -> item(key = "top_series", contentType = "carousel") {
+                                MediaCarousel(
+                                    title = "En Yüksek Puanlı Diziler", items = data.topRatedSeries,
+                                    onItemClick = onOpenDetails, isTv = isTv,
+                                    onSeeAllClick = { onOpenCatalog("En Yüksek Puanlı Diziler", "top_rated_series", "series", 0) }
+                                )
+                            }
                         }
-                    }
-                    item(key = "trending", contentType = "carousel") {
-                        MediaCarousel(
-                            title = "Haftanın Trendleri",
-                            items = data.trending,
-                            onItemClick = onOpenDetails,
-                            isTv = isTv,
-                            onSeeAllClick = { onOpenCatalog("Haftanın Trendleri", "trending", "", 0) }
-                        )
-                    }
-                    item(key = "pop_movies", contentType = "carousel") {
-                        MediaCarousel(
-                            title = "Popüler Filmler",
-                            items = data.popularMovies,
-                            onItemClick = onOpenDetails,
-                            isTv = isTv,
-                            onSeeAllClick = { onOpenCatalog("Popüler Filmler", "popular_movies", "movie", 0) }
-                        )
-                    }
-                    item(key = "pop_series", contentType = "carousel") {
-                        MediaCarousel(
-                            title = "Popüler Diziler",
-                            items = data.popularSeries,
-                            onItemClick = onOpenDetails,
-                            isTv = isTv,
-                            onSeeAllClick = { onOpenCatalog("Popüler Diziler", "popular_series", "series", 0) }
-                        )
-                    }
-                    item(key = "pop_anime", contentType = "carousel") {
-                        MediaCarousel(
-                            title = "Popüler Animeler",
-                            items = data.popularAnime,
-                            onItemClick = onOpenDetails,
-                            isTv = isTv,
-                            onSeeAllClick = { onOpenCatalog("Popüler Animeler", "popular_anime", "anime", 0) }
-                        )
-                    }
-                    item(key = "top_movies", contentType = "carousel") {
-                        MediaCarousel(
-                            title = "En Yüksek Puanlı Filmler",
-                            items = data.topRatedMovies,
-                            onItemClick = onOpenDetails,
-                            isTv = isTv,
-                            onSeeAllClick = { onOpenCatalog("En Yüksek Puanlı Filmler", "top_rated_movies", "movie", 0) }
-                        )
-                    }
-                    item(key = "top_series", contentType = "carousel") {
-                        MediaCarousel(
-                            title = "En Yüksek Puanlı Diziler",
-                            items = data.topRatedSeries,
-                            onItemClick = onOpenDetails,
-                            isTv = isTv,
-                            onSeeAllClick = { onOpenCatalog("En Yüksek Puanlı Diziler", "top_rated_series", "series", 0) }
-                        )
                     }
                 }
             }
@@ -467,8 +453,14 @@ fun HomeScreen(
                             selected = prof.id == activeProfile.id,
                             onClick = {
                                 scope.launch {
-                                    app.settings.selectProfile(prof.id)
-                                    showProfileDialog = false
+                                    if (app.settings.profileSwitchRequiresPin(prof.id)) {
+                                        profileSwitchTarget = prof
+                                        profileSwitchPin = ""
+                                        profileSwitchError = null
+                                    } else {
+                                        app.settings.selectProfile(prof.id)
+                                        showProfileDialog = false
+                                    }
                                 }
                             }
                         )
@@ -509,6 +501,48 @@ fun HomeScreen(
             confirmButton = {
                 TvPillButton(text = "Kapat", onClick = { showProfileDialog = false })
             }
+        )
+    }
+
+    profileSwitchTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { profileSwitchTarget = null },
+            containerColor = AtlasColors.Surface,
+            title = { Text("PIN ile profil değiştir", color = Color.White) },
+            text = {
+                Column {
+                    Text("${target.name} profiline geçmek için geçerli profil PIN'ini girin.", color = AtlasColors.TextSecondary)
+                    if (profileSwitchError != null) Text(profileSwitchError.orEmpty(), color = AtlasColors.Error)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = profileSwitchPin,
+                        onValueChange = { profileSwitchPin = it.filter(Char::isDigit).take(12) },
+                        label = { Text("PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TvPillButton(
+                    text = "Değiştir",
+                    enabled = profileSwitchPin.length >= 4,
+                    primary = true,
+                    onClick = {
+                        scope.launch {
+                            runCatching { app.settings.selectProfile(target.id, profileSwitchPin) }
+                                .onSuccess {
+                                    profileSwitchTarget = null
+                                    showProfileDialog = false
+                                    profileSwitchPin = ""
+                                }
+                                .onFailure { profileSwitchError = "PIN yanlış. Tekrar deneyin." }
+                        }
+                    }
+                )
+            },
+            dismissButton = { TvPillButton(text = "İptal", onClick = { profileSwitchTarget = null }) }
         )
     }
 }

@@ -39,6 +39,7 @@ type TMDBFullDetails struct {
 	Runtime         int                `json:"runtime,omitempty"`
 	Rating          float64            `json:"rating"`
 	Overview        string             `json:"overview"`
+	IsAdult         *bool              `json:"is_adult,omitempty"`
 	PosterURL       string             `json:"poster_url"`
 	BackdropURL     string             `json:"backdrop_url"`
 	Genres          []string           `json:"genres"`
@@ -65,6 +66,7 @@ type tmdbRawListItem struct {
 	VoteAverage   float64  `json:"vote_average"`
 	OriginCountry []string `json:"origin_country"`
 	GenreIDs      []int    `json:"genre_ids"`
+	Adult         *bool    `json:"adult"`
 }
 
 func (r tmdbRawListItem) toSearchResult(forcedType string) (TMDBSearchResult, bool) {
@@ -142,6 +144,7 @@ func (r tmdbRawListItem) toSearchResult(forcedType string) (TMDBSearchResult, bo
 		Overview:      r.Overview,
 		Rating:        r.VoteAverage,
 		Genres:        tmdbGenreNames(r.GenreIDs),
+		IsAdult:       r.Adult,
 	}, true
 }
 
@@ -335,6 +338,7 @@ func GetTMDBDetails(ctx context.Context, mediaType string, tmdbID int) (*TMDBFul
 		Runtime       int          `json:"runtime"`
 		EpRunTime     []int        `json:"episode_run_time"`
 		VoteAverage   float64      `json:"vote_average"`
+		Adult         *bool        `json:"adult"`
 		Overview      string       `json:"overview"`
 		PosterPath    string       `json:"poster_path"`
 		BackdropPath  string       `json:"backdrop_path"`
@@ -507,6 +511,7 @@ func GetTMDBDetails(ctx context.Context, mediaType string, tmdbID int) (*TMDBFul
 		Runtime:         runtime,
 		Rating:          raw.VoteAverage,
 		Overview:        overview,
+		IsAdult:         raw.Adult,
 		PosterURL:       poster,
 		BackdropURL:     backdrop,
 		Genres:          genres,
