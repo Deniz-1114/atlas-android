@@ -94,9 +94,9 @@ fun LibraryScreen(
     val filtered = remember(items, filter, sortBy) {
         val base = if (filter == "all") items else items.filter { it.type.equals(filter, ignoreCase = true) }
         when (sortBy) {
-            "rating" -> base.sortedByDescending { it.rating }
             "title" -> base.sortedBy { it.title.lowercase() }
             "year" -> base.sortedByDescending { it.year.toIntOrNull() ?: 0 }
+            "year_asc" -> base.sortedBy { it.year.toIntOrNull() ?: 9999 }
             else -> base
         }
     }
@@ -164,9 +164,9 @@ fun LibraryScreen(
             ) {
                 listOf(
                     "added" to "Sıra: Eklenme",
-                    "rating" to "Sıra: Puan",
                     "title" to "Sıra: A-Z",
-                    "year" to "Sıra: Yıl"
+                    "year" to "Sıra: Yıl (Yeni)",
+                    "year_asc" to "Sıra: Yıl (Eski)"
                 ).forEach { (k, l) ->
                     TvChip(
                         label = l,
