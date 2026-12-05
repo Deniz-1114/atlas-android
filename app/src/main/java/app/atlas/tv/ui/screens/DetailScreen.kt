@@ -1,9 +1,6 @@
 package app.atlas.tv.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -451,19 +448,9 @@ private fun EpisodeRow(
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.02f else 1f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (focused) 1.018f else 1f,
+        animationSpec = tween(75),
         label = "epScale"
-    )
-    val rowBg by animateColorAsState(
-        targetValue = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
-        animationSpec = tween(140),
-        label = "epBg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (focused) AtlasColors.Accent else AtlasColors.CardBorder,
-        animationSpec = tween(140),
-        label = "epBorder"
     )
     val stillReq = remember(episode.stillUrl) {
         ImageRequest.Builder(context)
@@ -474,8 +461,8 @@ private fun EpisodeRow(
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = rowBg,
-        border = if (focused) BorderStroke(2.5.dp, borderColor) else BorderStroke(1.dp, borderColor),
+        color = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
+        border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 5.dp)
@@ -484,7 +471,6 @@ private fun EpisodeRow(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .focusable()
     ) {

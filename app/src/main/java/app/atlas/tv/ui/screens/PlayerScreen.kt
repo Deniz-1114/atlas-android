@@ -9,7 +9,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -562,8 +561,8 @@ fun PlayerScreen(
 
         AnimatedVisibility(
             visible = showControls,
-            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.99f, animationSpec = tween(180)),
-            exit = fadeOut(tween(150)),
+            enter = fadeIn(tween(110)),
+            exit = fadeOut(tween(90)),
             modifier = Modifier.fillMaxSize()
         ) {
             Box(

@@ -1,9 +1,6 @@
 package app.atlas.tv.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -28,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -40,13 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.ui.theme.AtlasColors
 
-private val TvFocusSpring = spring<Float>(
-    dampingRatio = 0.82f,
-    stiffness = Spring.StiffnessMediumLow
-)
-
 /**
- * TV & touch-friendly primary/secondary pill button with GPU-accelerated focus animation.
+ * TV & touch-friendly primary/secondary pill button with fast GPU-only focus scale.
  */
 @Composable
 fun TvPillButton(
@@ -60,27 +51,23 @@ fun TvPillButton(
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1f,
-        animationSpec = TvFocusSpring,
+        targetValue = if (focused) 1.045f else 1f,
+        animationSpec = tween(75),
         label = "pillScale"
     )
 
-    val targetBg = when {
+    val bgColor = when {
         !enabled -> AtlasColors.SurfaceVariant.copy(alpha = 0.5f)
         primary && focused -> AtlasColors.Accent
         primary -> AtlasColors.Accent.copy(alpha = 0.94f)
         focused -> AtlasColors.Blue.copy(alpha = 0.42f)
         else -> Color.White.copy(alpha = 0.10f)
     }
-    val bgColor by animateColorAsState(targetValue = targetBg, animationSpec = tween(140), label = "pillBg")
-
-    val targetBorderColor = when {
+    val borderColor = when {
         focused -> Color.White
         primary -> AtlasColors.Accent
         else -> Color.White.copy(alpha = 0.28f)
     }
-    val borderColor by animateColorAsState(targetValue = targetBorderColor, animationSpec = tween(140), label = "pillBorder")
-
     val contentColor = when {
         !enabled -> AtlasColors.TextSecondary
         primary -> AtlasColors.OnAccent
@@ -97,7 +84,6 @@ fun TvPillButton(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(999.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .focusable(enabled = enabled)
     ) {
@@ -128,7 +114,7 @@ fun TvPillButton(
 }
 
 /**
- * TV & touch-friendly category/filter chip with smooth focus highlight.
+ * TV & touch-friendly category/filter chip with crisp instant border highlight.
  */
 @Composable
 fun TvChip(
@@ -140,26 +126,22 @@ fun TvChip(
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1f,
-        animationSpec = TvFocusSpring,
+        targetValue = if (focused) 1.04f else 1f,
+        animationSpec = tween(75),
         label = "chipScale"
     )
 
-    val targetBg = when {
+    val bg = when {
         selected && focused -> AtlasColors.Accent
         selected -> AtlasColors.Accent.copy(alpha = 0.92f)
         focused -> AtlasColors.Blue.copy(alpha = 0.36f)
         else -> AtlasColors.Surface
     }
-    val bg by animateColorAsState(targetValue = targetBg, animationSpec = tween(140), label = "chipBg")
-
-    val targetBorderColor = when {
+    val borderColor = when {
         focused -> Color.White
         selected -> AtlasColors.Accent
         else -> AtlasColors.CardBorder
     }
-    val borderColor by animateColorAsState(targetValue = targetBorderColor, animationSpec = tween(140), label = "chipBorder")
-
     val fg = when {
         selected -> AtlasColors.OnAccent
         focused -> Color.White
@@ -176,7 +158,6 @@ fun TvChip(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .focusable()
     ) {
@@ -220,25 +201,15 @@ fun TvIconButton(
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.12f else 1f,
-        animationSpec = TvFocusSpring,
+        targetValue = if (focused) 1.08f else 1f,
+        animationSpec = tween(75),
         label = "iconScale"
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (focused) AtlasColors.Accent else containerColor,
-        animationSpec = tween(140),
-        label = "iconBg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (focused) Color.White else Color.White.copy(alpha = 0.16f),
-        animationSpec = tween(140),
-        label = "iconBorder"
     )
 
     Surface(
         shape = CircleShape,
-        color = bgColor,
-        border = BorderStroke(if (focused) 2.dp else 1.dp, borderColor),
+        color = if (focused) AtlasColors.Accent else containerColor,
+        border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.16f)),
         modifier = modifier
             .size(size)
             .graphicsLayer {
@@ -246,7 +217,6 @@ fun TvIconButton(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clip(CircleShape)
             .clickable(onClick = onClick)
             .focusable()
     ) {
@@ -277,15 +247,11 @@ fun TvDialogOptionRow(
     textColor: Color = Color.White
 ) {
     var focused by remember { mutableStateOf(false) }
-    val bg by animateColorAsState(
-        targetValue = when {
-            focused -> AtlasColors.Accent.copy(alpha = 0.35f)
-            selected -> AtlasColors.Accent.copy(alpha = 0.22f)
-            else -> Color.Transparent
-        },
-        animationSpec = tween(130),
-        label = "dialogRowBg"
-    )
+    val bg = when {
+        focused -> AtlasColors.Accent.copy(alpha = 0.35f)
+        selected -> AtlasColors.Accent.copy(alpha = 0.22f)
+        else -> Color.Transparent
+    }
 
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -298,7 +264,6 @@ fun TvDialogOptionRow(
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .focusable()
     ) {

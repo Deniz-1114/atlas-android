@@ -49,7 +49,7 @@ class AtlasApp : Application(), SingletonImageLoader.Factory {
                     .maxSizePercent(0.04)
                     .build()
             }
-            .crossfade(160)
+            .crossfade(false)
             .build()
     }
 

@@ -1,9 +1,7 @@
 package app.atlas.tv.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -24,10 +22,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
@@ -51,12 +52,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -81,15 +93,28 @@ fun LiveTvScreen(
 ) {
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     var channels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
     var epgMap by remember { mutableStateOf<Map<String, ChannelNowNext>>(emptyMap()) }
     var selectedGroup by remember { mutableStateOf("Tümü") }
     var query by remember { mutableStateOf("") }
     var showTvSearch by remember { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
+
+    val searchFieldFocus = remember { FocusRequester() }
+    val firstGroupFocus = remember { FocusRequester() }
+    val firstChannelFocus = remember { FocusRequester() }
+
+    LaunchedEffect(showTvSearch) {
+        if (isTv && showTvSearch) {
+            runCatching { searchFieldFocus.requestFocus() }
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -125,6 +150,25 @@ fun LiveTvScreen(
             val groupOk = selectedGroup == "Tümü" || ch.cleanGroup == selectedGroup
             val queryOk = query.isBlank() || ch.name.contains(query, ignoreCase = true) || ch.cleanGroup.contains(query, ignoreCase = true)
             groupOk && queryOk
+        }
+    }
+
+    fun exitChannelSearchToGrid() {
+        keyboardController?.hide()
+        if (filtered.isNotEmpty()) {
+            runCatching { firstChannelFocus.requestFocus() }
+                .onFailure { runCatching { firstGroupFocus.requestFocus() } }
+        } else {
+            runCatching { firstGroupFocus.requestFocus() }
+        }
+    }
+
+    BackHandler(enabled = isTv && (searchFocused || showTvSearch)) {
+        keyboardController?.hide()
+        if (searchFocused) {
+            exitChannelSearchToGrid()
+        } else {
+            showTvSearch = false
         }
     }
 
@@ -178,43 +222,96 @@ fun LiveTvScreen(
 
         if (!isTv || showTvSearch) {
             Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Kanal ara...", color = AtlasColors.TextSecondary) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AtlasColors.TextSecondary) },
-                trailingIcon = if (query.isNotBlank()) {
-                    {
-                        TvIconButton(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Kanal ara...", color = AtlasColors.TextSecondary) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AtlasColors.TextSecondary) },
+                    trailingIcon = if (!isTv && query.isNotBlank()) {
+                        {
+                            TvIconButton(
+                                icon = Icons.Default.Close,
+                                contentDescription = "Temizle",
+                                onClick = { query = "" },
+                                size = 30.dp,
+                                iconSize = 16.dp
+                            )
+                        }
+                    } else null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { exitChannelSearchToGrid() }),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AtlasColors.Accent,
+                        unfocusedBorderColor = AtlasColors.CardBorder,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedContainerColor = AtlasColors.Surface,
+                        unfocusedContainerColor = AtlasColors.Surface
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(searchFieldFocus)
+                        .onFocusChanged { searchFocused = it.isFocused }
+                        .onPreviewKeyEvent { ev ->
+                            if (isTv && ev.type == KeyEventType.KeyDown) {
+                                when (ev.key) {
+                                    Key.DirectionDown, Key.Escape -> {
+                                        exitChannelSearchToGrid()
+                                        true
+                                    }
+                                    Key.DirectionUp -> {
+                                        keyboardController?.hide()
+                                        focusManager.moveFocus(FocusDirection.Up)
+                                        true
+                                    }
+                                    Key.DirectionLeft -> {
+                                        if (query.isEmpty()) {
+                                            keyboardController?.hide()
+                                            focusManager.moveFocus(FocusDirection.Left)
+                                            true
+                                        } else false
+                                    }
+                                    else -> false
+                                }
+                            } else false
+                        }
+                )
+                if (isTv) {
+                    TvPillButton(
+                        text = "Kanallar",
+                        icon = Icons.Default.ArrowDownward,
+                        primary = false,
+                        onClick = { exitChannelSearchToGrid() },
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                    )
+                    if (query.isNotEmpty()) {
+                        TvPillButton(
+                            text = "Temizle",
                             icon = Icons.Default.Close,
-                            contentDescription = "Temizle",
+                            primary = false,
                             onClick = { query = "" },
-                            size = 30.dp,
-                            iconSize = 16.dp
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                         )
                     }
-                } else null,
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = AtlasColors.Accent,
-                    unfocusedBorderColor = AtlasColors.CardBorder,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedContainerColor = AtlasColors.Surface,
-                    unfocusedContainerColor = AtlasColors.Surface
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(groups) { g ->
+            itemsIndexed(groups) { idx, g ->
                 TvChip(
                     label = g,
                     selected = selectedGroup == g,
-                    onClick = { selectedGroup = g }
+                    onClick = { selectedGroup = g },
+                    modifier = if (idx == 0) Modifier.focusRequester(firstGroupFocus) else Modifier
                 )
             }
         }
@@ -248,17 +345,18 @@ fun LiveTvScreen(
                 horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 10.dp)
             ) {
-                items(
+                itemsIndexed(
                     items = filtered,
-                    key = { it.id },
-                    contentType = { "live_channel" }
-                ) { ch ->
+                    key = { _, it -> it.id },
+                    contentType = { _, _ -> "live_channel" }
+                ) { idx, ch ->
                     val epg = epgMap[ch.id] ?: epgMap[ch.key]
                     LiveChannelCard(
                         channel = ch,
                         epg = epg,
                         nowSec = nowSec,
                         isTv = isTv,
+                        modifier = if (idx == 0) Modifier.focusRequester(firstChannelFocus) else Modifier,
                         onClick = {
                             onPlayChannel(
                                 PlaybackArgs(
@@ -283,24 +381,15 @@ private fun LiveChannelCard(
     epg: ChannelNowNext?,
     nowSec: Long,
     isTv: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.035f else 1f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (focused) 1.03f else 1f,
+        animationSpec = tween(75),
         label = "liveScale"
-    )
-    val cardBg by animateColorAsState(
-        targetValue = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
-        animationSpec = tween(140),
-        label = "liveBg"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (focused) AtlasColors.Accent else AtlasColors.CardBorder,
-        animationSpec = tween(140),
-        label = "liveBorder"
     )
     val logoReq = remember(channel.logo) {
         ImageRequest.Builder(context)
@@ -311,16 +400,15 @@ private fun LiveChannelCard(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = cardBg,
-        border = if (focused) BorderStroke(2.5.dp, borderColor) else BorderStroke(1.dp, borderColor),
-        modifier = Modifier
+        color = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
+        border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
+        modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .focusable()
     ) {

@@ -32,7 +32,7 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
 
 ### 1. Download the APK
 Go to the **[Releases](../../releases)** page and download:
-- **`Atlas-v1.0.0-universal-release.apk`** (supports both 64-bit phones `arm64-v8a` and 32-bit streaming sticks `armeabi-v7a` like Chromecast with Google TV).
+- **`Atlas-v1.0.3-universal-release.apk`** (supports both 64-bit phones `arm64-v8a` and 32-bit streaming sticks `armeabi-v7a` like Chromecast with Google TV).
 
 ### 2. Install on Android Phone / Tablet
 1. Open the downloaded `.apk` file from your browser or **Files** app.
@@ -43,7 +43,7 @@ Go to the **[Releases](../../releases)** page and download:
 2. Install a file transfer / downloader app (such as **Downloader** or **Send Files to TV**) from Google Play, or use ADB from a computer:
    ```bash
    adb connect <TV_IP>:5555
-   adb install -r Atlas-v1.0.0-universal-release.apk
+   adb install -r Atlas-v1.0.3-universal-release.apk
    ```
 3. Launch **Atlas** from your TV Apps row.
 

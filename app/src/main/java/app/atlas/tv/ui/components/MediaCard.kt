@@ -1,9 +1,6 @@
 package app.atlas.tv.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -69,20 +66,15 @@ fun MediaCard(
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.07f else 1f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (focused) 1.05f else 1f,
+        animationSpec = tween(75),
         label = "cardScale"
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (focused) AtlasColors.Accent else AtlasColors.CardBorder,
-        animationSpec = tween(140),
-        label = "cardBorder"
     )
     val imgUrl = item.posterUrl.ifBlank { item.backdropUrl }
     val imgRequest = remember(imgUrl) {
         ImageRequest.Builder(context)
             .data(imgUrl)
-            .size(360, 540)
+            .size(340, 510)
             .build()
     }
 
@@ -94,7 +86,6 @@ fun MediaCard(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .focusable()
             .padding(4.dp)
@@ -102,7 +93,7 @@ fun MediaCard(
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = AtlasColors.SurfaceVariant,
-            border = if (focused) BorderStroke(2.5.dp, borderColor) else BorderStroke(1.dp, borderColor),
+            border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)

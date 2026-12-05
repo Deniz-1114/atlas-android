@@ -8,17 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -274,26 +266,18 @@ private fun TvSideRail(
     currentRoute: String,
     onSelectTab: (String) -> Unit
 ) {
-    var railHasFocus by remember { mutableStateOf(false) }
-    val railWidth by animateDpAsState(
-        targetValue = if (railHasFocus) 206.dp else 74.dp,
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
-        label = "railWidth"
-    )
-
+    // Fixed width prevents full-screen 60fps relayout lag on low-power Android TV sticks
     Column(
         modifier = Modifier
-            .width(railWidth)
+            .width(162.dp)
             .fillMaxHeight()
             .background(AtlasColors.Surface)
-            .onFocusChanged { railHasFocus = it.hasFocus }
             .safeDrawingPadding()
             .padding(horizontal = 10.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (railHasFocus) Arrangement.Start else Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 8.dp)
@@ -302,49 +286,31 @@ private fun TvSideRail(
                 painter = painterResource(id = R.drawable.atlas_logo),
                 contentDescription = "Atlas",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier.size(28.dp)
             )
-            AnimatedVisibility(
-                visible = railHasFocus,
-                enter = fadeIn(tween(150)) + slideInHorizontally(tween(180)) { -12 },
-                exit = fadeOut(tween(110))
-            ) {
-                Row {
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "ATLAS",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 2.sp,
-                        maxLines = 1
-                    )
-                }
-            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = "ATLAS",
+                color = Color.White,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 2.sp,
+                maxLines = 1
+            )
         }
         Spacer(modifier = Modifier.height(6.dp))
 
         TopTabs.forEach { tab ->
             val selected = currentRoute == tab.route
             var focused by remember { mutableStateOf(false) }
-            val itemScale by animateFloatAsState(
-                targetValue = if (focused) 1.04f else 1f,
-                animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
-                label = "railItemScale"
-            )
-            val itemBg by animateColorAsState(
-                targetValue = when {
+
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = when {
                     focused -> AtlasColors.Accent.copy(alpha = 0.28f)
                     selected -> AtlasColors.Accent.copy(alpha = 0.16f)
                     else -> Color.Transparent
                 },
-                animationSpec = tween(140),
-                label = "railItemBg"
-            )
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = itemBg,
                 border = when {
                     focused -> BorderStroke(2.dp, AtlasColors.Accent)
                     selected -> BorderStroke(1.dp, AtlasColors.Accent.copy(alpha = 0.50f))
@@ -352,42 +318,28 @@ private fun TvSideRail(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer {
-                        scaleX = itemScale
-                        scaleY = itemScale
-                    }
                     .onFocusChanged { focused = it.isFocused }
-                    .clip(RoundedCornerShape(12.dp))
                     .clickable { onSelectTab(tab.route) }
                     .focusable()
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (railHasFocus) Arrangement.Start else Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 13.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
                         tint = if (focused) AtlasColors.Accent else if (selected) Color.White else AtlasColors.TextSecondary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
-                    AnimatedVisibility(
-                        visible = railHasFocus,
-                        enter = fadeIn(tween(150)),
-                        exit = fadeOut(tween(100))
-                    ) {
-                        Row {
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = tab.label,
-                                color = if (selected || focused) Color.White else AtlasColors.TextSecondary,
-                                fontSize = 14.sp,
-                                fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1
-                            )
-                        }
-                    }
+                    Spacer(modifier = Modifier.width(11.dp))
+                    Text(
+                        text = tab.label,
+                        color = if (selected || focused) Color.White else AtlasColors.TextSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -408,10 +360,10 @@ private fun AtlasNavHost(
     NavHost(
         navController = navController,
         startDestination = "home",
-        enterTransition = { fadeIn(tween(180)) + scaleIn(initialScale = 0.985f, animationSpec = tween(180)) },
-        exitTransition = { fadeOut(tween(140)) },
-        popEnterTransition = { fadeIn(tween(180)) },
-        popExitTransition = { fadeOut(tween(140)) }
+        enterTransition = { fadeIn(tween(110)) },
+        exitTransition = { fadeOut(tween(80)) },
+        popEnterTransition = { fadeIn(tween(110)) },
+        popExitTransition = { fadeOut(tween(80)) }
     ) {
         composable("home") {
             HomeScreen(

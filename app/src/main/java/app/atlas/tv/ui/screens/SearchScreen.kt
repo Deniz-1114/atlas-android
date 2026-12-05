@@ -3,6 +3,7 @@ package app.atlas.tv.ui.screens
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -18,10 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
@@ -40,7 +42,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -61,12 +74,37 @@ fun SearchScreen(
 ) {
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("all") }
     var results by remember { mutableStateOf<List<MediaItemSummary>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var textFocused by remember { mutableStateOf(false) }
+
+    val filterFocus = remember { FocusRequester() }
+    val firstResultFocus = remember { FocusRequester() }
+
+    val filtered = remember(results, typeFilter) {
+        if (typeFilter == "all") results
+        else results.filter { it.type.equals(typeFilter, ignoreCase = true) }
+    }
+
+    fun exitSearchFieldToResults() {
+        keyboardController?.hide()
+        if (filtered.isNotEmpty()) {
+            runCatching { firstResultFocus.requestFocus() }
+                .onFailure { runCatching { filterFocus.requestFocus() } }
+        } else {
+            runCatching { filterFocus.requestFocus() }
+        }
+    }
+
+    BackHandler(enabled = isTv && textFocused) {
+        exitSearchFieldToResults()
+    }
 
     val voiceLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -75,6 +113,9 @@ fun SearchScreen(
             val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) {
                 query = spoken
+                if (isTv) {
+                    runCatching { filterFocus.requestFocus() }
+                }
             }
         }
     }
@@ -86,7 +127,7 @@ fun SearchScreen(
             errorMsg = null
             return@LaunchedEffect
         }
-        delay(380)
+        delay(350)
         searching = true
         errorMsg = null
         try {
@@ -96,11 +137,6 @@ fun SearchScreen(
         } finally {
             searching = false
         }
-    }
-
-    val filtered = remember(results, typeFilter) {
-        if (typeFilter == "all") results
-        else results.filter { it.type.equals(typeFilter, ignoreCase = true) }
     }
 
     Column(
@@ -125,6 +161,7 @@ fun SearchScreen(
                     icon = Icons.Default.Mic,
                     primary = true,
                     onClick = {
+                        keyboardController?.hide()
                         runCatching {
                             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -141,21 +178,22 @@ fun SearchScreen(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = { Text("Film, dizi veya anime ara...", color = AtlasColors.TextSecondary) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AtlasColors.TextSecondary) },
-                trailingIcon = {
-                    Row {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Temizle", tint = AtlasColors.TextSecondary)
+                trailingIcon = if (isTv) null else {
+                    {
+                        Row {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Temizle", tint = AtlasColors.TextSecondary)
+                                }
                             }
-                        }
-                        if (!isTv) {
                             IconButton(onClick = {
                                 runCatching {
                                     val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -180,6 +218,7 @@ fun SearchScreen(
                             results = runCatching { app.repository.search(query.trim()) }.getOrDefault(emptyList())
                             searching = false
                         }
+                        exitSearchFieldToResults()
                     }
                 }),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -190,8 +229,50 @@ fun SearchScreen(
                     focusedContainerColor = AtlasColors.Surface,
                     unfocusedContainerColor = AtlasColors.Surface
                 ),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .weight(1f)
+                    .onFocusChanged { textFocused = it.isFocused }
+                    .onPreviewKeyEvent { ev ->
+                        if (isTv && ev.type == KeyEventType.KeyDown) {
+                            when (ev.key) {
+                                Key.DirectionDown, Key.Escape -> {
+                                    exitSearchFieldToResults()
+                                    true
+                                }
+                                Key.DirectionUp -> {
+                                    keyboardController?.hide()
+                                    focusManager.moveFocus(FocusDirection.Up)
+                                    true
+                                }
+                                Key.DirectionLeft -> {
+                                    if (query.isEmpty()) {
+                                        keyboardController?.hide()
+                                        focusManager.moveFocus(FocusDirection.Left)
+                                        true
+                                    } else false
+                                }
+                                else -> false
+                            }
+                        } else false
+                    }
             )
+
+            if (isTv && query.isNotEmpty()) {
+                TvPillButton(
+                    text = "Sonuçlar",
+                    icon = Icons.Default.ArrowDownward,
+                    primary = false,
+                    onClick = { exitSearchFieldToResults() },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                )
+                TvPillButton(
+                    text = "Temizle",
+                    icon = Icons.Default.Clear,
+                    primary = false,
+                    onClick = { query = "" },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -202,11 +283,12 @@ fun SearchScreen(
                 "movie" to "Filmler",
                 "series" to "Diziler",
                 "anime" to "Animeler"
-            ).forEach { (key, label) ->
+            ).forEachIndexed { idx, (key, label) ->
                 TvChip(
                     label = label,
                     selected = typeFilter == key,
-                    onClick = { typeFilter = key }
+                    onClick = { typeFilter = key },
+                    modifier = if (idx == 0) Modifier.focusRequester(filterFocus) else Modifier
                 )
             }
         }
@@ -239,10 +321,15 @@ fun SearchScreen(
                 horizontalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(filtered, key = { "${it.type}:${it.id}" }) { item ->
+                itemsIndexed(
+                    items = filtered,
+                    key = { _, item -> "${item.type}:${item.id}" },
+                    contentType = { _, _ -> "media_card" }
+                ) { idx, item ->
                     MediaCard(
                         item = item,
                         width = if (isTv) 158.dp else 128.dp,
+                        modifier = if (idx == 0) Modifier.focusRequester(firstResultFocus) else Modifier,
                         onClick = { onOpenDetails(item) }
                     )
                 }
