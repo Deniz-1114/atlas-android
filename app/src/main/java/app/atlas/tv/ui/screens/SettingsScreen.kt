@@ -353,6 +353,6 @@ fun SettingsScreen(isTv: Boolean = false) {
         )
 
         Spacer(modifier = Modifier.height(16.dp))
-        Text("Atlas v1.0.3 • app.atlas.tv", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+        Text("Atlas v1.1.0 • app.atlas.tv", color = AtlasColors.TextSecondary, fontSize = 12.sp)
     }
 }

@@ -9,11 +9,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,11 +24,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -57,8 +62,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -66,6 +74,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -128,6 +137,18 @@ fun PlayerScreen(
 
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
+    var isScrubbing by remember { mutableStateOf(false) }
+    var lastManualSeekAtMs by remember { mutableLongStateOf(0L) }
+    var osdInteractionNonce by remember { mutableIntStateOf(0) }
+
+    fun seekToTarget(targetMs: Long) {
+        val maxDur = durationMs.coerceAtLeast(exoPlayer.duration.coerceAtLeast(0L))
+        val clamped = if (maxDur > 0L) targetMs.coerceIn(0L, maxDur) else targetMs.coerceAtLeast(0L)
+        positionMs = clamped
+        lastManualSeekAtMs = System.currentTimeMillis()
+        exoPlayer.seekTo(clamped)
+        osdInteractionNonce++
+    }
 
     // Embedded HLS/Media tracks + VOD/Live Source & Subtitle dialogs
     var audioTracks by remember { mutableStateOf<List<EmbeddedTrackItem>>(emptyList()) }
@@ -365,22 +386,29 @@ fun PlayerScreen(
     LaunchedEffect(exoPlayer) {
         var tick = 0
         while (true) {
-            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-            durationMs = exoPlayer.duration.coerceAtLeast(0L)
-            tick++
-            if (tick % 10 == 0 && !currentArgs.isLive) {
-                app.settings.saveResumePosition(currentArgs.resumeKey(), positionMs, durationMs)
+            val dur = exoPlayer.duration.coerceAtLeast(0L)
+            durationMs = dur
+            if (!isScrubbing && System.currentTimeMillis() - lastManualSeekAtMs > 600L) {
+                positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             }
-            delay(1000)
+            tick++
+            if (tick % 25 == 0 && !currentArgs.isLive) {
+                app.settings.saveResumePosition(currentArgs.resumeKey(), positionMs, dur)
+            }
+            delay(400)
         }
     }
 
-    // Auto-hide OSD after 5s when playing
-    LaunchedEffect(showControls, isPlaying, showSourcesDialog, showSubtitlesDialog) {
+    // Focus Play/Pause only when OSD opens
+    LaunchedEffect(showControls) {
         if (showControls && isTv && !showSourcesDialog && !showSubtitlesDialog && errorMsg == null) {
             runCatching { playPauseFocus.requestFocus() }
         }
-        if (showControls && isPlaying && !showSourcesDialog && !showSubtitlesDialog) {
+    }
+
+    // Auto-hide OSD after 5s of inactivity when playing
+    LaunchedEffect(showControls, isPlaying, showSourcesDialog, showSubtitlesDialog, osdInteractionNonce, isScrubbing) {
+        if (showControls && isPlaying && !isScrubbing && !showSourcesDialog && !showSubtitlesDialog) {
             delay(5000)
             showControls = false
         }
@@ -396,6 +424,7 @@ fun PlayerScreen(
             ) { showControls = !showControls }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {
+                    if (showControls) osdInteractionNonce++
                     when (ev.key) {
                         Key.DirectionCenter, Key.Enter -> {
                             if (!showControls) {
@@ -406,7 +435,7 @@ fun PlayerScreen(
                         Key.DirectionLeft -> {
                             if (!showControls) {
                                 if (!currentArgs.isLive) {
-                                    exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                                    seekToTarget(exoPlayer.currentPosition - 15_000L)
                                 }
                                 showControls = true
                                 true
@@ -415,7 +444,7 @@ fun PlayerScreen(
                         Key.DirectionRight -> {
                             if (!showControls) {
                                 if (!currentArgs.isLive) {
-                                    exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
+                                    seekToTarget(exoPlayer.currentPosition + 15_000L)
                                 }
                                 showControls = true
                                 true
@@ -658,8 +687,8 @@ fun PlayerScreen(
                     if (!currentArgs.isLive) {
                         TvIconButton(
                             icon = Icons.Default.FastRewind,
-                            contentDescription = "-10sn",
-                            onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                            contentDescription = "-15sn",
+                            onClick = { seekToTarget(exoPlayer.currentPosition - 15_000L) },
                             size = 54.dp,
                             iconSize = 30.dp
                         )
@@ -667,7 +696,10 @@ fun PlayerScreen(
                     TvIconButton(
                         icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = "Oynat/Duraklat",
-                        onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
+                        onClick = {
+                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            osdInteractionNonce++
+                        },
                         size = 70.dp,
                         iconSize = 40.dp,
                         containerColor = AtlasColors.Blue.copy(alpha = 0.88f),
@@ -676,8 +708,8 @@ fun PlayerScreen(
                     if (!currentArgs.isLive) {
                         TvIconButton(
                             icon = Icons.Default.FastForward,
-                            contentDescription = "+10sn",
-                            onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L) },
+                            contentDescription = "+15sn",
+                            onClick = { seekToTarget(exoPlayer.currentPosition + 15_000L) },
                             size = 54.dp,
                             iconSize = 30.dp
                         )
@@ -686,29 +718,131 @@ fun PlayerScreen(
 
                 // Bottom Progress / Next Episode
                 if (!currentArgs.isLive && durationMs > 0) {
+                    val hasNextEpisode = currentArgs.mediaType != "movie" && currentArgs.episode < currentArgs.totalEpisodes
+                    val focusManager = LocalFocusManager.current
+                    var sliderFocused by remember { mutableStateOf(false) }
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomStart)
                             .padding(horizontal = if (isTv) 24.dp else 20.dp, vertical = 14.dp)
                     ) {
-                        Slider(
-                            value = positionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
-                            onValueChange = { exoPlayer.seekTo(it.toLong()) },
-                            valueRange = 0f..durationMs.toFloat(),
-                            colors = SliderDefaults.colors(
-                                thumbColor = AtlasColors.Accent,
-                                activeTrackColor = AtlasColors.Accent,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.3f)
+                        if (isTv) {
+                            val progress = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (sliderFocused) Color.Black.copy(alpha = 0.72f) else Color.Transparent,
+                                border = if (sliderFocused) BorderStroke(2.dp, Color.White) else null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onFocusChanged { sliderFocused = it.isFocused }
+                                    .onPreviewKeyEvent { ev ->
+                                        if (ev.type == KeyEventType.KeyDown) {
+                                            val stepMs = if (ev.nativeKeyEvent.repeatCount > 3) 30_000L else 15_000L
+                                            when (ev.key) {
+                                                Key.DirectionLeft -> {
+                                                    seekToTarget(positionMs - stepMs)
+                                                    true
+                                                }
+                                                Key.DirectionRight -> {
+                                                    seekToTarget(positionMs + stepMs)
+                                                    true
+                                                }
+                                                Key.DirectionCenter, Key.Enter -> {
+                                                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                                    osdInteractionNonce++
+                                                    true
+                                                }
+                                                Key.DirectionUp -> {
+                                                    osdInteractionNonce++
+                                                    focusManager.moveFocus(FocusDirection.Up)
+                                                    true
+                                                }
+                                                Key.DirectionDown -> {
+                                                    osdInteractionNonce++
+                                                    if (hasNextEpisode) {
+                                                        focusManager.moveFocus(FocusDirection.Down)
+                                                    }
+                                                    true
+                                                }
+                                                else -> false
+                                            }
+                                        } else false
+                                    }
+                                    .focusable()
+                            ) {
+                                BoxWithConstraints(
+                                    contentAlignment = Alignment.CenterStart,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 14.dp)
+                                ) {
+                                    val barWidth = maxWidth
+                                    val thumbSize = if (sliderFocused) 18.dp else 12.dp
+                                    val trackHeight = if (sliderFocused) 8.dp else 5.dp
+                                    val thumbOffset = ((barWidth - thumbSize) * progress).coerceAtLeast(0.dp)
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(trackHeight)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color.White.copy(alpha = 0.28f))
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(progress.coerceAtLeast(0.001f))
+                                            .height(trackHeight)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(AtlasColors.Accent)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = thumbOffset)
+                                            .size(thumbSize)
+                                            .clip(CircleShape)
+                                            .background(if (sliderFocused) Color.White else AtlasColors.Accent)
+                                    )
+                                }
+                            }
+                        } else {
+                            Slider(
+                                value = positionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
+                                onValueChange = {
+                                    isScrubbing = true
+                                    positionMs = it.toLong()
+                                    osdInteractionNonce++
+                                },
+                                onValueChangeFinished = {
+                                    seekToTarget(positionMs)
+                                    isScrubbing = false
+                                },
+                                valueRange = 0f..durationMs.toFloat(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = AtlasColors.Accent,
+                                    activeTrackColor = AtlasColors.Accent,
+                                    inactiveTrackColor = Color.White.copy(alpha = 0.3f)
+                                )
                             )
-                        )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("${formatTime(positionMs)} / ${formatTime(durationMs)}", color = Color.White, fontSize = 13.sp)
-                            if (currentArgs.mediaType != "movie" && currentArgs.episode < currentArgs.totalEpisodes) {
+                            Text(
+                                text = if (isTv && sliderFocused) {
+                                    "${formatTime(positionMs)} / ${formatTime(durationMs)}   •   ◀ -15sn  /  +15sn ▶"
+                                } else {
+                                    "${formatTime(positionMs)} / ${formatTime(durationMs)}"
+                                },
+                                color = if (isTv && sliderFocused) AtlasColors.Accent else Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = if (isTv && sliderFocused) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                            if (hasNextEpisode) {
                                 TvPillButton(
                                     text = "Sonraki Bölüm",
                                     icon = Icons.Default.SkipNext,

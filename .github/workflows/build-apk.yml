@@ -63,8 +63,8 @@ jobs:
       - name: Rename APKs for download
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Atlas-v1.0.0-universal-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk dist/Atlas-v1.0.0-universal-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Atlas-v1.1.0-universal-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/Atlas-v1.1.0-universal-release.apk
           ls -lh dist/
 
       - name: Upload Atlas APKs
