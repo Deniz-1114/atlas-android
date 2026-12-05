@@ -1,8 +1,10 @@
 package app.atlas.tv.data
 
+import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+@Immutable
 @Serializable
 data class MediaItemSummary(
     val id: Int = 0,
@@ -39,6 +41,7 @@ data class TMDBSeason(
     val overview: String = ""
 )
 
+@Immutable
 @Serializable
 data class TMDBEpisode(
     val id: Int = 0,
@@ -101,6 +104,7 @@ data class SourcesResponse(
     val sources: List<DiscoveredSource> = emptyList()
 )
 
+@Immutable
 @Serializable
 data class LibraryItem(
     val id: String = "",
@@ -126,6 +130,7 @@ data class LibraryItem(
     )
 }
 
+@Immutable
 @Serializable
 data class LiveChannel(
     val id: String = "",
@@ -146,6 +151,7 @@ data class LiveChannelsResponse(
     val channels: List<LiveChannel> = emptyList()
 )
 
+@Immutable
 @Serializable
 data class EPGProgramme(
     @SerialName("channel_key") val channelKey: String = "",
@@ -157,6 +163,7 @@ data class EPGProgramme(
     @SerialName("stop_iso") val stopIso: String = ""
 )
 
+@Immutable
 @Serializable
 data class ChannelNowNext(
     @SerialName("channel_id") val channelId: String = "",
@@ -172,6 +179,7 @@ data class LiveEPGResponse(
     val items: List<ChannelNowNext> = emptyList()
 )
 
+@Immutable
 @Serializable
 data class LiveSourceInfo(
     val index: Int = 0,
@@ -205,6 +213,7 @@ data class LanInfo(
     @SerialName("all_ips") val allIps: List<String> = emptyList()
 )
 
+@Immutable
 data class PlaybackArgs(
     val title: String,
     val subtitle: String = "",

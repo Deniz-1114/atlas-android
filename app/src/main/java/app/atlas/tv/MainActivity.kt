@@ -9,7 +9,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -53,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -267,6 +277,7 @@ private fun TvSideRail(
     var railHasFocus by remember { mutableStateOf(false) }
     val railWidth by animateDpAsState(
         targetValue = if (railHasFocus) 206.dp else 74.dp,
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
         label = "railWidth"
     )
 
@@ -293,7 +304,11 @@ private fun TvSideRail(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(30.dp)
             )
-            AnimatedVisibility(visible = railHasFocus) {
+            AnimatedVisibility(
+                visible = railHasFocus,
+                enter = fadeIn(tween(150)) + slideInHorizontally(tween(180)) { -12 },
+                exit = fadeOut(tween(110))
+            ) {
                 Row {
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
@@ -312,21 +327,35 @@ private fun TvSideRail(
         TopTabs.forEach { tab ->
             val selected = currentRoute == tab.route
             var focused by remember { mutableStateOf(false) }
+            val itemScale by animateFloatAsState(
+                targetValue = if (focused) 1.04f else 1f,
+                animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                label = "railItemScale"
+            )
+            val itemBg by animateColorAsState(
+                targetValue = when {
+                    focused -> AtlasColors.Accent.copy(alpha = 0.28f)
+                    selected -> AtlasColors.Accent.copy(alpha = 0.16f)
+                    else -> Color.Transparent
+                },
+                animationSpec = tween(140),
+                label = "railItemBg"
+            )
 
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = when {
-                    focused -> AtlasColors.Accent.copy(alpha = 0.28f)
-                    selected -> AtlasColors.Accent.copy(alpha = 0.18f)
-                    else -> Color.Transparent
-                },
+                color = itemBg,
                 border = when {
-                    focused -> BorderStroke(2.dp, Color.White)
-                    selected -> BorderStroke(1.dp, AtlasColors.Accent.copy(alpha = 0.55f))
+                    focused -> BorderStroke(2.dp, AtlasColors.Accent)
+                    selected -> BorderStroke(1.dp, AtlasColors.Accent.copy(alpha = 0.50f))
                     else -> null
                 },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = itemScale
+                        scaleY = itemScale
+                    }
                     .onFocusChanged { focused = it.isFocused }
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { onSelectTab(tab.route) }
@@ -340,10 +369,14 @@ private fun TvSideRail(
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
-                        tint = if (selected || focused) Color.White else AtlasColors.TextSecondary,
+                        tint = if (focused) AtlasColors.Accent else if (selected) Color.White else AtlasColors.TextSecondary,
                         modifier = Modifier.size(22.dp)
                     )
-                    AnimatedVisibility(visible = railHasFocus) {
+                    AnimatedVisibility(
+                        visible = railHasFocus,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(100))
+                    ) {
                         Row {
                             Spacer(modifier = Modifier.width(12.dp))
                             Text(
@@ -372,7 +405,14 @@ private fun AtlasNavHost(
     onPlayLive: (PlaybackArgs, List<PlaybackArgs>) -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    NavHost(navController = navController, startDestination = "home") {
+    NavHost(
+        navController = navController,
+        startDestination = "home",
+        enterTransition = { fadeIn(tween(180)) + scaleIn(initialScale = 0.985f, animationSpec = tween(180)) },
+        exitTransition = { fadeOut(tween(140)) },
+        popEnterTransition = { fadeIn(tween(180)) },
+        popExitTransition = { fadeOut(tween(140)) }
+    ) {
         composable("home") {
             HomeScreen(
                 isTv = isTv,

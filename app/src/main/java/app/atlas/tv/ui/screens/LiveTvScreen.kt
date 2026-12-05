@@ -1,6 +1,10 @@
 package app.atlas.tv.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,10 +51,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,7 +69,9 @@ import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -81,6 +89,14 @@ fun LiveTvScreen(
     var showTvSearch by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowSec = System.currentTimeMillis() / 1000L
+        }
+    }
 
     suspend fun loadLive() {
         loading = true
@@ -232,11 +248,16 @@ fun LiveTvScreen(
                 horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 10.dp)
             ) {
-                items(filtered, key = { it.id }) { ch ->
+                items(
+                    items = filtered,
+                    key = { it.id },
+                    contentType = { "live_channel" }
+                ) { ch ->
                     val epg = epgMap[ch.id] ?: epgMap[ch.key]
                     LiveChannelCard(
                         channel = ch,
                         epg = epg,
+                        nowSec = nowSec,
                         isTv = isTv,
                         onClick = {
                             onPlayChannel(
@@ -260,19 +281,44 @@ fun LiveTvScreen(
 private fun LiveChannelCard(
     channel: LiveChannel,
     epg: ChannelNowNext?,
+    nowSec: Long,
     isTv: Boolean,
     onClick: () -> Unit
 ) {
+    val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(targetValue = if (focused) 1.04f else 1f, label = "liveScale")
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.035f else 1f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "liveScale"
+    )
+    val cardBg by animateColorAsState(
+        targetValue = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
+        animationSpec = tween(140),
+        label = "liveBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) AtlasColors.Accent else AtlasColors.CardBorder,
+        animationSpec = tween(140),
+        label = "liveBorder"
+    )
+    val logoReq = remember(channel.logo) {
+        ImageRequest.Builder(context)
+            .data(channel.logo)
+            .size(144, 144)
+            .build()
+    }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
-        border = if (focused) BorderStroke(3.dp, Color.White) else BorderStroke(1.dp, AtlasColors.CardBorder),
+        color = cardBg,
+        border = if (focused) BorderStroke(2.5.dp, borderColor) else BorderStroke(1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
@@ -291,7 +337,7 @@ private fun LiveChannelCard(
                     contentAlignment = Alignment.Center
                 ) {
                     AsyncImage(
-                        model = channel.logo,
+                        model = logoReq,
                         contentDescription = channel.name,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -335,7 +381,6 @@ private fun LiveChannelCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val nowSec = System.currentTimeMillis() / 1000L
                     val span = (now.stopUnix - now.startUnix).coerceAtLeast(1L)
                     val prog = ((nowSec - now.startUnix).toFloat() / span.toFloat()).coerceIn(0f, 1f)
                     Spacer(modifier = Modifier.height(4.dp))

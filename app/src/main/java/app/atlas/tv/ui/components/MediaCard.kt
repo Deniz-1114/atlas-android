@@ -1,6 +1,10 @@
 package app.atlas.tv.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,10 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,13 +40,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -55,6 +57,7 @@ import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.ui.theme.AtlasColors
 import app.atlas.tv.ui.theme.mediaTypeLabel
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 
 @Composable
 fun MediaCard(
@@ -63,13 +66,33 @@ fun MediaCard(
     modifier: Modifier = Modifier,
     width: Dp = 136.dp
 ) {
+    val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(targetValue = if (focused) 1.08f else 1f, label = "cardScale")
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.07f else 1f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "cardScale"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) AtlasColors.Accent else AtlasColors.CardBorder,
+        animationSpec = tween(140),
+        label = "cardBorder"
+    )
+    val imgUrl = item.posterUrl.ifBlank { item.backdropUrl }
+    val imgRequest = remember(imgUrl) {
+        ImageRequest.Builder(context)
+            .data(imgUrl)
+            .size(360, 540)
+            .build()
+    }
 
     Column(
         modifier = modifier
             .width(width)
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .onFocusChanged { focused = it.isFocused }
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
@@ -79,14 +102,14 @@ fun MediaCard(
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = AtlasColors.SurfaceVariant,
-            border = if (focused) BorderStroke(3.dp, Color.White) else BorderStroke(1.dp, AtlasColors.CardBorder),
+            border = if (focused) BorderStroke(2.5.dp, borderColor) else BorderStroke(1.dp, borderColor),
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AsyncImage(
-                    model = item.posterUrl.ifBlank { item.backdropUrl },
+                    model = imgRequest,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -180,7 +203,11 @@ fun MediaCarousel(
             contentPadding = PaddingValues(horizontal = if (isTv) 18.dp else 12.dp),
             horizontalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 8.dp)
         ) {
-            items(items, key = { "${it.type}:${it.id}" }) { item ->
+            items(
+                items = items,
+                key = { "${it.type}:${it.id}" },
+                contentType = { "media_card" }
+            ) { item ->
                 MediaCard(
                     item = item,
                     width = cardWidth,
@@ -200,6 +227,15 @@ fun HeroBanner(
     isTv: Boolean = false,
     playFocusRequester: FocusRequester? = null
 ) {
+    val context = LocalContext.current
+    val heroUrl = item.backdropUrl.ifBlank { item.posterUrl }
+    val heroReq = remember(heroUrl) {
+        ImageRequest.Builder(context)
+            .data(heroUrl)
+            .size(960, 540)
+            .build()
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -209,7 +245,7 @@ fun HeroBanner(
             .background(AtlasColors.Surface)
     ) {
         AsyncImage(
-            model = item.backdropUrl.ifBlank { item.posterUrl },
+            model = heroReq,
             contentDescription = item.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()

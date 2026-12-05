@@ -213,7 +213,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
                 data.hero?.let { hero ->
-                    item(key = "hero") {
+                    item(key = "hero", contentType = "hero") {
                         HeroBanner(
                             item = hero,
                             isTv = isTv,
@@ -237,26 +237,26 @@ fun HomeScreen(
                 }
 
                 if (libraryItems.isNotEmpty()) {
-                    item(key = "library") {
+                    item(key = "library", contentType = "carousel") {
                         MediaCarousel("Kitaplığım", libraryItems, onOpenDetails, isTv)
                     }
                 }
-                item(key = "trending") {
+                item(key = "trending", contentType = "carousel") {
                     MediaCarousel("Haftanın Trendleri", data.trending, onOpenDetails, isTv)
                 }
-                item(key = "pop_movies") {
+                item(key = "pop_movies", contentType = "carousel") {
                     MediaCarousel("Popüler Filmler", data.popularMovies, onOpenDetails, isTv)
                 }
-                item(key = "pop_series") {
+                item(key = "pop_series", contentType = "carousel") {
                     MediaCarousel("Popüler Diziler", data.popularSeries, onOpenDetails, isTv)
                 }
-                item(key = "pop_anime") {
+                item(key = "pop_anime", contentType = "carousel") {
                     MediaCarousel("Popüler Animeler", data.popularAnime, onOpenDetails, isTv)
                 }
-                item(key = "top_movies") {
+                item(key = "top_movies", contentType = "carousel") {
                     MediaCarousel("En Yüksek Puanlı Filmler", data.topRatedMovies, onOpenDetails, isTv)
                 }
-                item(key = "top_series") {
+                item(key = "top_series", contentType = "carousel") {
                     MediaCarousel("En Yüksek Puanlı Diziler", data.topRatedSeries, onOpenDetails, isTv)
                 }
             }
