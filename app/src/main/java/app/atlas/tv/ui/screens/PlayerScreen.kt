@@ -141,15 +141,6 @@ fun PlayerScreen(
     var lastManualSeekAtMs by remember { mutableLongStateOf(0L) }
     var osdInteractionNonce by remember { mutableIntStateOf(0) }
 
-    fun seekToTarget(targetMs: Long) {
-        val maxDur = durationMs.coerceAtLeast(exoPlayer.duration.coerceAtLeast(0L))
-        val clamped = if (maxDur > 0L) targetMs.coerceIn(0L, maxDur) else targetMs.coerceAtLeast(0L)
-        positionMs = clamped
-        lastManualSeekAtMs = System.currentTimeMillis()
-        exoPlayer.seekTo(clamped)
-        osdInteractionNonce++
-    }
-
     // Embedded HLS/Media tracks + VOD/Live Source & Subtitle dialogs
     var audioTracks by remember { mutableStateOf<List<EmbeddedTrackItem>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<EmbeddedTrackItem>>(emptyList()) }
@@ -244,6 +235,15 @@ fun PlayerScreen(
                 setWakeMode(C.WAKE_MODE_NETWORK)
                 playWhenReady = true
             }
+    }
+
+    fun seekToTarget(targetMs: Long) {
+        val maxDur = durationMs.coerceAtLeast(exoPlayer.duration.coerceAtLeast(0L))
+        val clamped = if (maxDur > 0L) targetMs.coerceIn(0L, maxDur) else targetMs.coerceAtLeast(0L)
+        positionMs = clamped
+        lastManualSeekAtMs = System.currentTimeMillis()
+        exoPlayer.seekTo(clamped)
+        osdInteractionNonce++
     }
 
     fun refreshTrackLists(tracks: Tracks) {
