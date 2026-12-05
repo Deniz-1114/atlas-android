@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,10 +44,12 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -107,8 +110,10 @@ fun DetailScreen(
     val scope = rememberCoroutineScope()
     val offlineDownloads by app.settings.offlineDownloadsFlow.collectAsState(initial = emptyList())
     val watchlist by app.settings.watchlistFlow.collectAsState(initial = emptyList())
+    val collections by app.settings.collectionsFlow.collectAsState(initial = emptyList())
 
     var details by remember { mutableStateOf<TMDBFullDetails?>(null) }
+    var showCollectionPicker by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -412,6 +417,12 @@ fun DetailScreen(
                         onClick = { scope.launch { app.settings.toggleWatchlist(summary) } }
                     )
                     TvPillButton(
+                        text = "Koleksiyonlara Ekle",
+                        icon = Icons.Default.Add,
+                        primary = false,
+                        onClick = { showCollectionPicker = true }
+                    )
+                    TvPillButton(
                         text = "İzlendi olarak işaretle",
                         icon = Icons.Default.Check,
                         primary = false,
@@ -655,6 +666,45 @@ fun DetailScreen(
                 )
             }
         }
+    }
+
+    if (showCollectionPicker) {
+        AlertDialog(
+            onDismissRequest = { showCollectionPicker = false },
+            title = { Text("Koleksiyonlara ekle") },
+            text = {
+                Column {
+                    if (collections.isEmpty()) {
+                        Text("Henüz koleksiyon yok. Kitaplık bölümünden bir koleksiyon oluşturun.")
+                    } else {
+                        Text("${summary.title} için koleksiyon seçin:", color = AtlasColors.TextSecondary)
+                        LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                            items(collections, key = { it.id }) { collection ->
+                                val containsItem = collection.items.any { it.id == summary.id && it.type == summary.type }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        if (containsItem) app.settings.removeItemFromCollection(collection.id, summary)
+                                        else app.settings.addItemToCollection(collection.id, summary)
+                                    }
+                                }) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = if (containsItem) Icons.Default.Check else Icons.Default.Add,
+                                            contentDescription = null
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(collection.name)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCollectionPicker = false }) { Text("Bitti") }
+            }
+        )
     }
 }
 

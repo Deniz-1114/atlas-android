@@ -25,12 +25,16 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,12 +82,15 @@ fun LibraryScreen(
     val offlineDownloads by app.settings.offlineDownloadsFlow.collectAsState(initial = emptyList())
     val watchlist by app.settings.watchlistFlow.collectAsState(initial = emptyList())
     val watchHistory by app.settings.watchHistoryFlow.collectAsState(initial = emptyList())
+    val collections by app.settings.collectionsFlow.collectAsState(initial = emptyList())
 
     var items by remember { mutableStateOf<List<LibraryItem>>(emptyList()) }
     var filter by remember { mutableStateOf("all") }
     var sortBy by remember { mutableStateOf("added") }
     var editMode by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
+    var showCreateCollection by remember { mutableStateOf(false) }
+    var newCollectionName by remember { mutableStateOf("") }
 
     suspend fun reload() {
         loading = true
@@ -93,13 +100,16 @@ fun LibraryScreen(
 
     LaunchedEffect(Unit) { reload() }
 
-    val filtered = remember(items, watchlist, watchHistory, filter, sortBy) {
-        val source = when (filter) {
-            "watchlist" -> watchlist.map { it.toLibraryItem() }
-            "history" -> watchHistory.map { it.toLibraryItem() }
+    val selectedCollection = collections.firstOrNull { filter == "collection:${it.id}" }
+    val filtered = remember(items, watchlist, watchHistory, collections, filter, sortBy) {
+        val source = when {
+            filter == "watchlist" -> watchlist.map { it.toLibraryItem() }
+            filter == "history" -> watchHistory.map { it.toLibraryItem() }
+            filter.startsWith("collection:") -> collections.firstOrNull { filter == "collection:${it.id}" }
+                ?.items?.map { it.toLibraryItem() }.orEmpty()
             else -> items
         }
-        val base = if (filter in setOf("all", "watchlist", "history")) source
+        val base = if (filter in setOf("all", "watchlist", "history") || filter.startsWith("collection:")) source
         else source.filter { it.type.equals(filter, ignoreCase = true) }
         when (sortBy) {
             "title" -> base.sortedBy { it.title.lowercase() }
@@ -121,7 +131,29 @@ fun LibraryScreen(
         ) {
             Text("Kitaplığım", color = Color.White, fontSize = if (isTv) 24.sp else 22.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (filter != "downloads" && filtered.isNotEmpty()) {
+                TvIconButton(
+                    icon = Icons.Default.Add,
+                    contentDescription = "Koleksiyon oluştur",
+                    onClick = { showCreateCollection = true },
+                    size = 38.dp,
+                    iconSize = 18.dp
+                )
+                if (editMode && selectedCollection != null) {
+                    TvPillButton(
+                        text = "Koleksiyonu Sil",
+                        icon = Icons.Default.DeleteOutline,
+                        primary = false,
+                        onClick = {
+                            scope.launch {
+                                app.settings.deleteCollection(selectedCollection.id)
+                                filter = "all"
+                                editMode = false
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+                if (filter != "downloads" && (filtered.isNotEmpty() || selectedCollection != null)) {
                     TvPillButton(
                         text = if (editMode) "Bitti" else "Düzenle",
                         icon = Icons.Default.Edit,
@@ -153,6 +185,9 @@ fun LibraryScreen(
                 add("anime" to "Animeler")
                 add("watchlist" to "İzleme Listem (${watchlist.size})")
                 add("history" to "İzleme Geçmişi (${watchHistory.size})")
+                collections.forEach { collection ->
+                    add("collection:${collection.id}" to "${collection.name} (${collection.items.size})")
+                }
                 if (!isTv || offlineDownloads.isNotEmpty()) {
                     add("downloads" to "İndirilenler (${offlineDownloads.size})")
                 }
@@ -230,7 +265,7 @@ fun LibraryScreen(
                     }
                 }
             }
-        } else if (loading && filter !in setOf("watchlist", "history")) {
+        } else if (loading && filter !in setOf("watchlist", "history") && !filter.startsWith("collection:")) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = AtlasColors.Accent)
             }
@@ -240,7 +275,7 @@ fun LibraryScreen(
                     when (filter) {
                         "watchlist" -> "İzleme listeniz boş. Detay sayfalarından başlık ekleyebilirsiniz."
                         "history" -> "İzleme geçmişiniz burada görünecek."
-                        else -> "Kitaplığınız henüz boş. Film, dizi veya anime detayından ekleyebilirsiniz."
+                        else -> if (selectedCollection != null) "${selectedCollection.name} koleksiyonu boş. İçerik detaylarından koleksiyona ekleyin." else "Kitaplığınız henüz boş. Film, dizi veya anime detayından ekleyebilirsiniz."
                     },
                     color = AtlasColors.TextSecondary
                 )
@@ -267,9 +302,12 @@ fun LibraryScreen(
                                 primary = false,
                                 onClick = {
                                     scope.launch {
-                                        when (filter) {
-                                            "watchlist" -> app.settings.removeFromWatchlist(lib.toSummary())
-                                            "history" -> app.settings.removeFromWatchHistory(lib.toSummary())
+                                        when {
+                                            filter == "watchlist" -> app.settings.removeFromWatchlist(lib.toSummary())
+                                            filter == "history" -> app.settings.removeFromWatchHistory(lib.toSummary())
+                                            filter.startsWith("collection:") -> selectedCollection?.let {
+                                                app.settings.removeItemFromCollection(it.id, lib.toSummary())
+                                            }
                                             else -> if (app.repository.removeFromLibrary(lib.id)) {
                                                 items = items.filterNot { it.id == lib.id }
                                             }
@@ -283,6 +321,42 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    if (showCreateCollection) {
+        AlertDialog(
+            onDismissRequest = { showCreateCollection = false },
+            title = { Text("Uus koleksiyon") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = newCollectionName,
+                        onValueChange = { newCollectionName = it.take(32) },
+                        label = { Text("Koleksiyon adı") },
+                        singleLine = true
+                    )
+                    Text("Koleksiyonlar bu profile özel olarak kaydedilir.", color = AtlasColors.TextSecondary)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        runCatching { app.settings.createCollection(newCollectionName) }
+                            .onSuccess { created ->
+                                filter = "collection:${created.id}"
+                                newCollectionName = ""
+                                showCreateCollection = false
+                            }
+                            .onFailure {
+                                Toast.makeText(context, it.message ?: "Koleksiyon oluşturulamadı", Toast.LENGTH_LONG).show()
+                            }
+                    }
+                }) { Text("Oluştur") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateCollection = false }) { Text("İptal") }
+            }
+        )
     }
 }
 

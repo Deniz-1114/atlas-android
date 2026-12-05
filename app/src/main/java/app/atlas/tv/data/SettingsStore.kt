@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.util.UUID
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "atlas_settings")
 
@@ -72,6 +73,7 @@ class SettingsStore(private val context: Context) {
         private const val BASE_WATCHLIST = "vod_watchlist_json"
         private const val BASE_WATCH_HISTORY = "vod_watch_history_json"
         private const val BASE_EPG_REMINDERS = "epg_reminders_json"
+        private const val BASE_COLLECTIONS = "vod_collections_json"
 
         private fun profileKey(base: String, profileId: String): Preferences.Key<String> =
             if (profileId.isBlank() || profileId == "default") {
@@ -129,6 +131,11 @@ class SettingsStore(private val context: Context) {
         decodeMediaList(prefs[profileKey(BASE_WATCH_HISTORY, pid)])
     }
 
+    val collectionsFlow: Flow<List<MediaCollection>> = context.dataStore.data.map { prefs ->
+        val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+        decodeCollections(prefs[profileKey(BASE_COLLECTIONS, pid)])
+    }
+
     val epgRemindersFlow: Flow<List<EPGReminder>> = context.dataStore.data.map { prefs ->
         val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
         decodeEPGReminders(prefs[profileKey(BASE_EPG_REMINDERS, pid)])
@@ -159,7 +166,8 @@ class SettingsStore(private val context: Context) {
                 playbackPreferences = playbackPreferencesFrom(prefs, id).copy(localSubtitleUri = ""),
                 watchlist = decodeMediaList(prefs[profileKey(BASE_WATCHLIST, id)]),
                 watchHistory = decodeMediaList(prefs[profileKey(BASE_WATCH_HISTORY, id)]),
-                epgReminders = decodeEPGReminders(prefs[profileKey(BASE_EPG_REMINDERS, id)])
+                epgReminders = decodeEPGReminders(prefs[profileKey(BASE_EPG_REMINDERS, id)]),
+                collections = decodeCollections(prefs[profileKey(BASE_COLLECTIONS, id)])
             )
         }
         return json.encodeToString(
@@ -199,7 +207,7 @@ class SettingsStore(private val context: Context) {
                     BASE_RESUME_MAP, BASE_CONTINUE_WATCHING, BASE_FAVORITE_LIVE_IDS,
                     BASE_RECENT_SEARCHES, BASE_PLAYBACK_SPEED, BASE_ASPECT_MODE,
                     BASE_SUBTITLE_LANGUAGE, BASE_LOCAL_SUBTITLE_URI, BASE_AUTO_PLAY_NEXT, BASE_WATCHLIST, BASE_WATCH_HISTORY,
-                    BASE_EPG_REMINDERS
+                    BASE_EPG_REMINDERS, BASE_COLLECTIONS
                 ).forEach { base -> prefs.remove(profileKey(base, id)) }
             }
             prefs[KEY_PROFILES] = json.encodeToString(validProfiles)
@@ -218,6 +226,7 @@ class SettingsStore(private val context: Context) {
                 prefs[profileKey(BASE_WATCHLIST, id)] = json.encodeToString(data.watchlist.take(200))
                 prefs[profileKey(BASE_WATCH_HISTORY, id)] = json.encodeToString(data.watchHistory.take(100))
                 prefs[profileKey(BASE_EPG_REMINDERS, id)] = json.encodeToString(data.epgReminders.take(100))
+                prefs[profileKey(BASE_COLLECTIONS, id)] = json.encodeToString(sanitizeCollections(data.collections))
             }
         }
         incoming.values.flatMap { it.epgReminders }.forEach { EPGReminderScheduler.schedule(context, it) }
@@ -544,6 +553,54 @@ class SettingsStore(private val context: Context) {
         }
     }
 
+    suspend fun createCollection(name: String): MediaCollection {
+        val cleanName = name.trim().take(32)
+        require(cleanName.isNotBlank()) { "Collection name is required" }
+        val newCollection = MediaCollection(id = UUID.randomUUID().toString(), name = cleanName)
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            val key = profileKey(BASE_COLLECTIONS, pid)
+            val current = decodeCollections(prefs[key])
+            require(current.size < 30) { "You can create up to 30 collections" }
+            require(current.none { it.name.equals(cleanName, ignoreCase = true) }) { "A collection with that name already exists" }
+            prefs[key] = json.encodeToString((current + newCollection).take(30))
+        }
+        return newCollection
+    }
+
+    suspend fun deleteCollection(collectionId: String) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            val key = profileKey(BASE_COLLECTIONS, pid)
+            prefs[key] = json.encodeToString(decodeCollections(prefs[key]).filterNot { it.id == collectionId })
+        }
+    }
+
+    suspend fun addItemToCollection(collectionId: String, item: MediaItemSummary) {
+        if (item.id <= 0 || item.title.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            val key = profileKey(BASE_COLLECTIONS, pid)
+            val collections = decodeCollections(prefs[key]).map { collection ->
+                if (collection.id != collectionId || collection.items.any { it.id == item.id && it.type == item.type }) collection
+                else collection.copy(items = (listOf(item) + collection.items).take(500))
+            }
+            prefs[key] = json.encodeToString(collections)
+        }
+    }
+
+    suspend fun removeItemFromCollection(collectionId: String, item: MediaItemSummary) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            val key = profileKey(BASE_COLLECTIONS, pid)
+            val collections = decodeCollections(prefs[key]).map { collection ->
+                if (collection.id != collectionId) collection
+                else collection.copy(items = collection.items.filterNot { it.id == item.id && it.type == item.type })
+            }
+            prefs[key] = json.encodeToString(collections)
+        }
+    }
+
     suspend fun addRecentSearch(query: String) {
         val clean = query.trim()
         if (clean.length < 2) return
@@ -617,6 +674,25 @@ class SettingsStore(private val context: Context) {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { json.decodeFromString<List<MediaItemSummary>>(raw) }.getOrDefault(emptyList())
     }
+
+    private fun decodeCollections(raw: String?): List<MediaCollection> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<MediaCollection>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun sanitizeCollections(collections: List<MediaCollection>): List<MediaCollection> =
+        collections.asSequence()
+            .filter { it.id.matches(Regex("[A-Za-z0-9_-]{1,64}")) && it.name.isNotBlank() }
+            .distinctBy { it.id }
+            .map { collection ->
+                collection.copy(
+                    name = collection.name.trim().take(32),
+                    items = collection.items.distinctBy { "${it.type}:${it.id}" }.take(500)
+                )
+            }
+            .distinctBy { it.name.lowercase() }
+            .take(30)
+            .toList()
 
     private fun decodeOfflineDownloads(raw: String?): List<OfflineDownloadItem> {
         if (raw.isNullOrBlank()) return emptyList()
