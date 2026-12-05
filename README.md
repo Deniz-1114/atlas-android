@@ -14,7 +14,7 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
   - **Local User Profiles**: Create and switch profiles with separate *Continue Watching*, *Favorite Live Channels*, and *Recent Searches*.
 - **Hybrid Server Architecture (Settings)**
   - **On-Device Mode (Default):** Runs the Go media engine directly inside the app via a background Foreground Service (`127.0.0.1:8085`) — zero external server required.
-  - **LAN Sharing (`0.0.0.0:8085`):** Optionally expose your phone's embedded server on your local Wi-Fi. LAN clients must use the username and generated password shown in Settings; loopback access used by Atlas itself remains available without credentials. Basic Auth over HTTP is not encrypted, so use this only on a trusted network.
+  - **LAN Sharing (`0.0.0.0:8085`):** Optionally expose your phone's embedded server on your local Wi-Fi. Set your own username and password in Settings before enabling LAN sharing; loopback access used by Atlas itself remains available without credentials. Basic Auth over HTTP is not encrypted, so use this only on a trusted network.
   - **Profile Data:** Per-profile VOD watchlist, viewing history, playback preferences, and EPG reminders. Settings can export/import a JSON backup; LAN credentials, offline-download records, and local subtitle document URIs are intentionally excluded. Restored profiles must reselect any local subtitle files.
   - **External Server Mode:** Point Atlas to a dedicated home server (e.g. `http://debian:8085`, a LAN IP, or a Tailscale address) with automatic LAN/Tailscale server discovery and a built-in connection tester.
   - **Update Checker:** Check for the latest GitHub Release directly from **Settings**.
@@ -60,7 +60,7 @@ Go to the **[Releases](../../releases)** page and download:
 ### Using On-Device Mode (Recommended for Standalone Use)
 1. Open **Atlas** — **On-Device Mode** is enabled by default.
 2. Wait 1–2 seconds on first launch for the embedded engine to start and load TMDB carousels.
-3. Optional: In **Settings (Ayarlar)**, toggle **Yerel Ağda Paylaş (LAN 0.0.0.0)** if you want other devices on your Wi-Fi to access the server. Use the displayed `atlas` username and generated password in Kodi/VLC or other clients. You can rotate the password in Settings; this disconnects clients using the old password. Because LAN sharing uses HTTP Basic Auth without TLS, do not use it on untrusted Wi-Fi.
+3. Optional: In **Settings (Ayarlar)**, enter a LAN username and password (at least 8 characters), save them, then enable **Yerel Ağda Paylaş (LAN 0.0.0.0)**. Use those credentials in Kodi/VLC or other clients. Saving new credentials immediately applies them and disconnects clients using the previous credentials. Because LAN sharing uses HTTP Basic Auth without TLS, do not use it on untrusted Wi-Fi.
 
 ### Using an External Server (Home Server / NAS / Tailscale)
 1. Run `anthology-dav` on your server (port `8085`).
