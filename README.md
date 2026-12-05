@@ -15,7 +15,7 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
 - **Hybrid Server Architecture (Settings)**
   - **On-Device Mode (Default):** Runs the Go media engine directly inside the app via a background Foreground Service (`127.0.0.1:8085`) — zero external server required.
   - **LAN Sharing (`0.0.0.0:8085`):** Optionally expose your phone's embedded server on your local Wi-Fi. LAN clients must use the username and generated password shown in Settings; loopback access used by Atlas itself remains available without credentials. Basic Auth over HTTP is not encrypted, so use this only on a trusted network.
-  - **Profile Data:** Per-profile VOD watchlist, viewing history, playback preferences, and EPG reminders. Settings can export/import a JSON backup; LAN credentials and offline-download records are intentionally excluded.
+  - **Profile Data:** Per-profile VOD watchlist, viewing history, playback preferences, and EPG reminders. Settings can export/import a JSON backup; LAN credentials, offline-download records, and local subtitle document URIs are intentionally excluded. Restored profiles must reselect any local subtitle files.
   - **External Server Mode:** Point Atlas to a dedicated home server (e.g. `http://debian:8085`, a LAN IP, or a Tailscale address) with automatic LAN/Tailscale server discovery and a built-in connection tester.
   - **Update Checker:** Check for the latest GitHub Release directly from **Settings**.
 - **Movies, Series & Anime Discovery**
@@ -30,7 +30,7 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
   - Hardware-accelerated HLS & MP4/MKV playback, plus offline local playback on phones/tablets.
   - **Skip Intro (`+85s`)** on series & anime episodes, configurable **Auto-Next Episode** with season-boundary progression, **Aspect Ratio / Zoom** (`Sığdır` / `Doldur` / `16:9`), and profile-saved **Playback Speed** (`0.75x`–`2.0x`) and subtitle language.
   - **Picture-in-Picture (PiP)** support on Android phones and tablets.
-  - In-player **Source / Mirror & Audio Track Switcher**, embedded/external **Turkish / English Subtitle** support, and local `.srt` / `.vtt` subtitle file selection.
+  - In-player **Source / Mirror & Audio Track Switcher**, embedded/external **Turkish / English Subtitle** support, and per-profile local `.srt` / `.vtt` subtitle file selection. You can replace or remove a selected local subtitle from the player.
 
 ---
 
