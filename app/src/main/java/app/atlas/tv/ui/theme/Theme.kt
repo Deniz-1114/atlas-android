@@ -13,25 +13,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object AtlasColors {
-    val Background = Color(0xFF0A0E17)
-    val Surface = Color(0xFF131926)
-    val SurfaceVariant = Color(0xFF1C2436)
-    val CardBorder = Color(0xFF28334A)
-    val Accent = Color(0xFFFF5A36)
-    val AccentGold = Color(0xFFFFB020)
-    val Sky = Color(0xFF38BDF8)
+    val Background = Color(0xFF07090E)
+    val Surface = Color(0xFF0E121B)
+    val SurfaceVariant = Color(0xFF171E2E)
+    val CardBorder = Color(0xFF232E46)
+    val Accent = Color(0xFF10C893)       // Logo Emerald-Mint
+    val OnAccent = Color(0xFF04140E)     // High-contrast ink on mint fills
+    val Blue = Color(0xFF2160DC)         // Logo Electric Royal Blue
+    val Violet = Color(0xFF6D37E8)       // Logo Royal Violet
+    val Sky = Color(0xFF60A5FA)          // Bright Azure for metadata/subtitles
+    val AccentGold = Color(0xFFFBBF24)   // Star ratings
     val TextPrimary = Color(0xFFF8FAFC)
     val TextSecondary = Color(0xFF94A3B8)
-    val Success = Color(0xFF22C55E)
+    val Success = Color(0xFF10C893)
     val Error = Color(0xFFEF4444)
 }
 
 private val DarkScheme = darkColorScheme(
     primary = AtlasColors.Accent,
-    onPrimary = Color.White,
-    secondary = AtlasColors.Sky,
-    onSecondary = Color.Black,
-    tertiary = AtlasColors.AccentGold,
+    onPrimary = AtlasColors.OnAccent,
+    secondary = AtlasColors.Blue,
+    onSecondary = Color.White,
+    tertiary = AtlasColors.Violet,
+    onTertiary = Color.White,
     background = AtlasColors.Background,
     onBackground = AtlasColors.TextPrimary,
     surface = AtlasColors.Surface,

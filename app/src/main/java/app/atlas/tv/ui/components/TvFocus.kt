@@ -55,9 +55,14 @@ fun TvPillButton(
     val bgColor = when {
         !enabled -> AtlasColors.SurfaceVariant.copy(alpha = 0.5f)
         primary && focused -> AtlasColors.Accent
-        primary -> AtlasColors.Accent.copy(alpha = 0.92f)
-        focused -> AtlasColors.SurfaceVariant
+        primary -> AtlasColors.Accent.copy(alpha = 0.94f)
+        focused -> AtlasColors.Blue.copy(alpha = 0.40f)
         else -> Color.White.copy(alpha = 0.10f)
+    }
+    val contentColor = when {
+        !enabled -> AtlasColors.TextSecondary
+        primary -> AtlasColors.OnAccent
+        else -> Color.White
     }
     val border = when {
         focused -> BorderStroke(2.5.dp, Color.White)
@@ -85,14 +90,14 @@ fun TvPillButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (enabled) Color.White else AtlasColors.TextSecondary,
+                    tint = contentColor,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }
             Text(
                 text = text,
-                color = if (enabled) Color.White else AtlasColors.TextSecondary,
+                color = contentColor,
                 fontSize = 14.sp,
                 fontWeight = if (primary || focused) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 1,
@@ -118,9 +123,14 @@ fun TvChip(
 
     val bg = when {
         selected && focused -> AtlasColors.Accent
-        selected -> AtlasColors.Accent.copy(alpha = 0.88f)
-        focused -> AtlasColors.SurfaceVariant
+        selected -> AtlasColors.Accent.copy(alpha = 0.92f)
+        focused -> AtlasColors.Blue.copy(alpha = 0.36f)
         else -> AtlasColors.Surface
+    }
+    val fg = when {
+        selected -> AtlasColors.OnAccent
+        focused -> Color.White
+        else -> AtlasColors.TextSecondary
     }
     val border = when {
         focused -> BorderStroke(2.dp, Color.White)
@@ -147,14 +157,14 @@ fun TvChip(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (selected || focused) Color.White else AtlasColors.TextSecondary,
+                    tint = fg,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }
             Text(
                 text = label,
-                color = if (selected || focused) Color.White else AtlasColors.TextSecondary,
+                color = fg,
                 fontSize = 13.sp,
                 fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1
@@ -200,7 +210,7 @@ fun TvIconButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = tint,
+                tint = if (focused) AtlasColors.OnAccent else tint,
                 modifier = Modifier.size(iconSize)
             )
         }

@@ -219,7 +219,7 @@ fun DetailScreen(
                         .padding(16.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Surface(color = AtlasColors.Accent, shape = RoundedCornerShape(6.dp)) {
+                        Surface(color = AtlasColors.Violet, shape = RoundedCornerShape(6.dp)) {
                             Text(
                                 text = mediaTypeLabel(det.type),
                                 color = Color.White,

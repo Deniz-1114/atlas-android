@@ -669,7 +669,7 @@ fun PlayerScreen(
                         onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
                         size = 70.dp,
                         iconSize = 40.dp,
-                        containerColor = AtlasColors.Accent.copy(alpha = 0.85f),
+                        containerColor = AtlasColors.Blue.copy(alpha = 0.88f),
                         modifier = Modifier.focusRequester(playPauseFocus)
                     )
                     if (!currentArgs.isLive) {
@@ -739,7 +739,7 @@ fun PlayerScreen(
                         ) {
                             Text(
                                 text = "● CANLI YAYIN",
-                                color = Color.White,
+                                color = AtlasColors.OnAccent,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)

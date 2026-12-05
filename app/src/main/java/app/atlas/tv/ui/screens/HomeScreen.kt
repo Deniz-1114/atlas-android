@@ -1,6 +1,7 @@
 package app.atlas.tv.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,10 +40,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
+import app.atlas.tv.R
 import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.data.PlaybackArgs
 import app.atlas.tv.data.ServerMode
@@ -120,10 +124,17 @@ fun HomeScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (!isTv) {
+                    Image(
+                        painter = painterResource(id = R.drawable.atlas_logo),
+                        contentDescription = "Atlas",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "ATLAS",
-                        color = AtlasColors.Accent,
-                        fontSize = 22.sp,
+                        color = Color.White,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = 2.sp
                     )

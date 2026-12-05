@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -53,7 +54,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -277,20 +280,32 @@ private fun TvSideRail(
             .padding(horizontal = 10.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Box(
-            contentAlignment = if (railHasFocus) Alignment.CenterStart else Alignment.Center,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (railHasFocus) Arrangement.Start else Arrangement.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 8.dp)
+                .padding(horizontal = 8.dp, vertical = 8.dp)
         ) {
-            Text(
-                text = if (railHasFocus) "ATLAS" else "A",
-                color = AtlasColors.Accent,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = if (railHasFocus) 2.sp else 0.sp,
-                maxLines = 1
+            Image(
+                painter = painterResource(id = R.drawable.atlas_logo),
+                contentDescription = "Atlas",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(30.dp)
             )
+            AnimatedVisibility(visible = railHasFocus) {
+                Row {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "ATLAS",
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.sp,
+                        maxLines = 1
+                    )
+                }
+            }
         }
         Spacer(modifier = Modifier.height(6.dp))
 

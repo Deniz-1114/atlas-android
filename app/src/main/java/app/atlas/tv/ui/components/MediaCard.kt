@@ -249,7 +249,7 @@ fun HeroBanner(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
-                    color = AtlasColors.Accent,
+                    color = AtlasColors.Violet,
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
