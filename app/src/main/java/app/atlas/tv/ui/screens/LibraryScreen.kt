@@ -7,8 +7,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +30,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
@@ -70,7 +70,6 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.io.File
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
     isTv: Boolean,
@@ -92,6 +91,7 @@ fun LibraryScreen(
     var loading by remember { mutableStateOf(true) }
     var showCreateCollection by remember { mutableStateOf(false) }
     var newCollectionName by remember { mutableStateOf("") }
+    var showSortMenu by remember { mutableStateOf(false) }
 
     suspend fun reload() {
         loading = true
@@ -175,50 +175,47 @@ fun LibraryScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            val tabs = buildList {
-                add("all" to "Tümü")
-                add("movie" to "Filmler")
-                add("series" to "Diziler")
-                add("anime" to "Animeler")
-                add("watchlist" to "İzleme Listem (${watchlist.size})")
-                add("history" to "İzleme Geçmişi (${watchHistory.size})")
-                collections.forEach { collection ->
-                    add("collection:${collection.id}" to "${collection.name} (${collection.items.size})")
-                }
-                if (!isTv || offlineDownloads.isNotEmpty()) {
-                    add("downloads" to "İndirilenler (${offlineDownloads.size})")
-                }
+        val tabs = buildList {
+            add("all" to "Tümü")
+            add("movie" to "Filmler")
+            add("series" to "Diziler")
+            add("anime" to "Animeler")
+            add("watchlist" to "İzleme Listem (${watchlist.size})")
+            add("history" to "Geçmiş (${watchHistory.size})")
+            collections.forEach { collection ->
+                add("collection:${collection.id}" to "${collection.name} (${collection.items.size})")
             }
-            tabs.forEach { (k, l) ->
-                TvChip(
-                    label = l,
-                    selected = filter == k,
-                    onClick = { filter = k }
-                )
+            if (!isTv || offlineDownloads.isNotEmpty()) {
+                add("downloads" to "İndirilenler (${offlineDownloads.size})")
+            }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(end = 12.dp)) {
+            items(tabs, key = { it.first }) { (key, label) ->
+                TvChip(label = label, selected = filter == key, onClick = { filter = key })
             }
         }
 
         if (filter != "downloads") {
             Spacer(modifier = Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(
-                    "added" to "Sıra: Eklenme",
-                    "title" to "Sıra: A-Z",
-                    "year" to "Sıra: Yıl (Yeni)",
-                    "year_asc" to "Sıra: Yıl (Eski)"
-                ).forEach { (k, l) ->
-                    TvChip(
-                        label = l,
-                        selected = sortBy == k,
-                        onClick = { sortBy = k }
-                    )
+            val sortOptions = listOf(
+                "added" to "Eklenme sırası",
+                "title" to "Başlık: A–Z",
+                "year" to "Yıl: en yeni",
+                "year_asc" to "Yıl: en eski"
+            )
+            Box {
+                TvChip(
+                    label = "Sırala: ${sortOptions.firstOrNull { it.first == sortBy }?.second ?: "Eklenme sırası"}",
+                    selected = showSortMenu,
+                    onClick = { showSortMenu = true }
+                )
+                DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                    sortOptions.forEach { (key, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label) },
+                            onClick = { sortBy = key; showSortMenu = false }
+                        )
+                    }
                 }
             }
         }

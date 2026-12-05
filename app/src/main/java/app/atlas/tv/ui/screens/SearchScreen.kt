@@ -341,32 +341,29 @@ fun SearchScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                "all" to "Tümü",
-                "movie" to "Filmler",
-                "series" to "Diziler",
-                "anime" to "Animeler"
-            ).forEachIndexed { idx, (key, label) ->
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(end = 12.dp)) {
+            items(listOf("all" to "Tümü", "movie" to "Filmler", "series" to "Diziler", "anime" to "Animeler"), key = { it.first }) { (key, label) ->
                 TvChip(
                     label = label,
                     selected = typeFilter == key,
                     onClick = { typeFilter = key },
-                    modifier = if (idx == 0) Modifier.focusRequester(filterFocus) else Modifier
+                    modifier = if (key == "all") Modifier.focusRequester(filterFocus) else Modifier
                 )
             }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TvChip(
-                label = if (onlyPlayable) "Yalnızca kaynağı bulunanlar" else "Oynatılabilir olanları filtrele",
-                selected = onlyPlayable,
-                onClick = { onlyPlayable = !onlyPlayable }
-            )
+            item {
+                TvChip(
+                    label = if (onlyPlayable) "Kaynağı var" else "Oynatılabilir",
+                    selected = onlyPlayable,
+                    onClick = { onlyPlayable = !onlyPlayable }
+                )
+            }
             if (checkingSources) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AtlasColors.Accent, strokeWidth = 2.dp)
-                Text("Kaynaklar kontrol ediliyor…", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AtlasColors.Accent, strokeWidth = 2.dp)
+                        Text("Kontrol ediliyor", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                    }
+                }
             }
         }
 
