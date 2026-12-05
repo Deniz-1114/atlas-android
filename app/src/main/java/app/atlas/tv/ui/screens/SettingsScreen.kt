@@ -70,6 +70,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
@@ -83,6 +85,7 @@ import app.atlas.tv.data.PlaybackPreferences
 import java.text.DateFormat
 import java.util.Date
 import app.atlas.tv.data.UserProfile
+import app.atlas.tv.data.isValidLanCredentials
 import app.atlas.tv.service.AtlasServerService
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvPillButton
@@ -109,6 +112,8 @@ fun SettingsScreen(isTv: Boolean = false) {
 
     var newProfileInput by remember { mutableStateOf("") }
     var externalInput by remember(settings.externalUrl) { mutableStateOf(settings.externalUrl) }
+    var lanUsernameInput by remember(settings.lanUsername) { mutableStateOf(settings.lanUsername) }
+    var lanPasswordInput by remember(settings.lanPassword) { mutableStateOf(settings.lanPassword) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var healthInfo by remember { mutableStateOf<ServerHealth?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -155,8 +160,15 @@ fun SettingsScreen(isTv: Boolean = false) {
                 }.onSuccess {
                     val restored = app.settings.getSettings()
                     if (restored.serverMode == ServerMode.ON_DEVICE) {
-                        val credentials = if (restored.bindLan) app.settings.ensureLanCredentials() else "" to ""
-                        AtlasServerService.start(context, restored.bindLan, restored.localPort, credentials.first, credentials.second)
+                        val enableLan = restored.bindLan && restored.hasValidLanCredentials
+                        if (restored.bindLan && !enableLan) app.settings.updateBindLan(false)
+                        AtlasServerService.start(
+                            context,
+                            enableLan,
+                            restored.localPort,
+                            if (enableLan) restored.lanUsername else "",
+                            if (enableLan) restored.lanPassword else ""
+                        )
                     }
                     Toast.makeText(context, "Profil verileri içe aktarıldı", Toast.LENGTH_SHORT).show()
                 }.onFailure {
@@ -201,9 +213,21 @@ fun SettingsScreen(isTv: Boolean = false) {
         }
     }
 
-    suspend fun restartLocalServer(bindLan: Boolean, port: Int) {
-        val credentials = if (bindLan) app.settings.ensureLanCredentials() else "" to ""
-        AtlasServerService.start(context, bindLan, port, credentials.first, credentials.second)
+    suspend fun restartLocalServer(
+        bindLan: Boolean,
+        port: Int,
+        username: String = settings.lanUsername,
+        password: String = settings.lanPassword
+    ) {
+        val effectiveBindLan = bindLan && isValidLanCredentials(username, password)
+        if (bindLan && !effectiveBindLan) app.settings.updateBindLan(false)
+        AtlasServerService.start(
+            context,
+            effectiveBindLan,
+            port,
+            if (effectiveBindLan) username.trim() else "",
+            if (effectiveBindLan) password else ""
+        )
     }
 
     Column(
@@ -462,40 +486,77 @@ fun SettingsScreen(isTv: Boolean = false) {
                         Switch(
                             checked = settings.bindLan,
                             onCheckedChange = { checked ->
-                                scope.launch {
-                                    app.settings.updateBindLan(checked)
-                                    restartLocalServer(checked, settings.localPort)
+                                if (checked && !settings.hasValidLanCredentials) {
+                                    Toast.makeText(context, "Önce geçerli bir LAN kullanıcı adı ve parolası kaydedin", Toast.LENGTH_LONG).show()
+                                } else {
+                                    scope.launch {
+                                        app.settings.updateBindLan(checked)
+                                        restartLocalServer(checked, settings.localPort)
+                                    }
                                 }
                             },
                             colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
                         )
                     }
 
-                    if (settings.bindLan) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            "LAN giriş bilgileri — kullanıcı: ${settings.lanUsername}, parola: ${settings.lanPassword.ifBlank { "başlatılıyor…" }}",
-                            color = AtlasColors.Sky,
-                            fontSize = 12.sp
-                        )
-                        Text(
-                            "Bu bilgileri Kodi/VLC gibi istemcilere girin. HTTP Basic parola aktarımını şifrelemez; yalnızca güvendiğiniz ağlarda paylaşın.",
-                            color = AtlasColors.TextSecondary,
-                            fontSize = 11.sp
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        TvPillButton(
-                            text = "Erişim parolasını yenile",
-                            icon = Icons.Default.Save,
-                            onClick = {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("LAN Erişim Bilgileri", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    OutlinedTextField(
+                        value = lanUsernameInput,
+                        onValueChange = { lanUsernameInput = it.take(64) },
+                        label = { Text("Kullanıcı adı") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = lanPasswordInput,
+                        onValueChange = { lanPasswordInput = it.take(128) },
+                        label = { Text("Parola (en az 8 karakter)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    TvPillButton(
+                        text = "LAN bilgilerini kaydet",
+                        icon = Icons.Default.Save,
+                        onClick = {
+                            if (!isValidLanCredentials(lanUsernameInput, lanPasswordInput)) {
+                                Toast.makeText(
+                                    context,
+                                    "Kullanıcı adı 1–64 harf/rakam/nokta/alt çizgi/tire; parola 8–128 karakter olmalı",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            } else {
                                 scope.launch {
-                                    app.settings.rotateLanPassword()
-                                    restartLocalServer(true, settings.localPort)
-                                    Toast.makeText(context, "LAN erişim parolası yenilendi", Toast.LENGTH_SHORT).show()
+                                    runCatching {
+                                        app.settings.updateLanCredentials(lanUsernameInput, lanPasswordInput)
+                                        restartLocalServer(
+                                            settings.bindLan,
+                                            settings.localPort,
+                                            lanUsernameInput.trim(),
+                                            lanPasswordInput
+                                        )
+                                    }.onSuccess {
+                                        Toast.makeText(context, "LAN erişim bilgileri kaydedildi", Toast.LENGTH_SHORT).show()
+                                    }.onFailure {
+                                        Toast.makeText(context, "LAN bilgileri kaydedilemedi: ${it.message}", Toast.LENGTH_LONG).show()
+                                    }
                                 }
                             }
-                        )
-                    }
+                        }
+                    )
+                    Text(
+                        if (settings.bindLan) {
+                            "Bu kullanıcı adı ve parola Kodi/VLC gibi istemcilerde kullanılacak. HTTP Basic parola aktarımını şifrelemez; yalnızca güvendiğiniz ağlarda paylaşın."
+                        } else {
+                            "LAN paylaşımını açmadan önce bir kullanıcı adı ve en az 8 karakterli parola kaydedin."
+                        },
+                        color = AtlasColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {

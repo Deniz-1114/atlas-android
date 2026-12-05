@@ -13,10 +13,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
-import java.security.SecureRandom
 import kotlinx.serialization.json.Json
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "atlas_settings")
+
+fun isValidLanCredentials(username: String, password: String): Boolean =
+    username.trim().matches(Regex("[A-Za-z0-9._-]{1,64}")) &&
+        password.length in 8..128 && password.none { it.isISOControl() }
 
 enum class ServerMode {
     ON_DEVICE,
@@ -28,7 +31,7 @@ data class AtlasSettings(
     val externalUrl: String = "http://debian:8085",
     val bindLan: Boolean = false,
     val localPort: Int = 8085,
-    val lanUsername: String = "atlas",
+    val lanUsername: String = "",
     val lanPassword: String = ""
 ) {
     val activeBaseUrl: String
@@ -36,6 +39,9 @@ data class AtlasSettings(
             ServerMode.ON_DEVICE -> "http://127.0.0.1:$localPort"
             ServerMode.EXTERNAL -> externalUrl.trim().trimEnd('/').ifEmpty { "http://debian:8085" }
         }
+
+    val hasValidLanCredentials: Boolean
+        get() = isValidLanCredentials(lanUsername, lanPassword)
 }
 
 class SettingsStore(private val context: Context) {
@@ -83,7 +89,7 @@ class SettingsStore(private val context: Context) {
             externalUrl = prefs[KEY_EXTERNAL_URL] ?: "http://debian:8085",
             bindLan = prefs[KEY_BIND_LAN] ?: false,
             localPort = (prefs[KEY_LOCAL_PORT] ?: 8085).coerceIn(1024, 65535),
-            lanUsername = prefs[KEY_LAN_USERNAME]?.ifBlank { "atlas" } ?: "atlas",
+            lanUsername = prefs[KEY_LAN_USERNAME].orEmpty(),
             lanPassword = prefs[KEY_LAN_PASSWORD].orEmpty()
         )
     }
@@ -236,35 +242,15 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_LOCAL_PORT] = port.coerceIn(1024, 65535) }
     }
 
-    suspend fun ensureLanCredentials(): Pair<String, String> {
-        var username = "atlas"
-        var password = ""
-        context.dataStore.edit { prefs ->
-            username = prefs[KEY_LAN_USERNAME]?.ifBlank { "atlas" } ?: "atlas"
-            password = prefs[KEY_LAN_PASSWORD].orEmpty()
-            if (password.isBlank()) {
-                password = generateLanPassword()
-                prefs[KEY_LAN_USERNAME] = username
-                prefs[KEY_LAN_PASSWORD] = password
-            }
+    suspend fun updateLanCredentials(username: String, password: String) {
+        val cleanUsername = username.trim()
+        require(isValidLanCredentials(cleanUsername, password)) {
+            "Username must be 1–64 letters, numbers, dots, underscores, or hyphens; password must be 8–128 characters."
         }
-        return username to password
-    }
-
-    suspend fun rotateLanPassword(): Pair<String, String> {
-        val username = settingsFlow.first().lanUsername.ifBlank { "atlas" }
-        val password = generateLanPassword()
         context.dataStore.edit { prefs ->
-            prefs[KEY_LAN_USERNAME] = username
+            prefs[KEY_LAN_USERNAME] = cleanUsername
             prefs[KEY_LAN_PASSWORD] = password
         }
-        return username to password
-    }
-
-    private fun generateLanPassword(): String {
-        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
-        val random = SecureRandom()
-        return buildString(20) { repeat(20) { append(alphabet[random.nextInt(alphabet.length)]) } }
     }
 
     suspend fun updatePlaybackSpeed(speed: Float) {
