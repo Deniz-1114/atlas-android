@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -104,6 +106,7 @@ fun DetailScreen(
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
     val offlineDownloads by app.settings.offlineDownloadsFlow.collectAsState(initial = emptyList())
+    val watchlist by app.settings.watchlistFlow.collectAsState(initial = emptyList())
 
     var details by remember { mutableStateOf<TMDBFullDetails?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -363,7 +366,8 @@ fun DetailScreen(
                         provider = selectedSource?.providerId.orEmpty(),
                         audio = selectedSource?.audioType.orEmpty(),
                         posterUrl = det.posterUrl,
-                        backdropUrl = det.backdropUrl
+                        backdropUrl = det.backdropUrl,
+                        seasonEpisodeCounts = det.seasons.associate { it.seasonNumber to it.episodeCount }.filterValues { it > 0 }
                     )
 
                     val resumeText = if (!isSeries && resumeMs > 10_000L) {
@@ -396,6 +400,43 @@ fun DetailScreen(
                                 } else {
                                     if (app.repository.addToLibrary(summary)) inLibrary = true
                                 }
+                            }
+                        }
+                    )
+
+                    val inWatchlist = watchlist.any { it.id == det.id && it.type == det.type }
+                    TvPillButton(
+                        text = if (inWatchlist) "İzleme Listesinde" else "İzleme Listeme Ekle",
+                        icon = if (inWatchlist) Icons.Default.Check else Icons.Default.Bookmarks,
+                        primary = false,
+                        onClick = { scope.launch { app.settings.toggleWatchlist(summary) } }
+                    )
+                    TvPillButton(
+                        text = "İzlendi olarak işaretle",
+                        icon = Icons.Default.Check,
+                        primary = false,
+                        onClick = { scope.launch { app.settings.markWatched(summary) } }
+                    )
+
+                    TvPillButton(
+                        text = "Paylaş",
+                        icon = Icons.Default.Share,
+                        primary = false,
+                        onClick = {
+                            val deepLink = Uri.Builder()
+                                .scheme("atlas")
+                                .authority("open")
+                                .appendQueryParameter("type", det.type)
+                                .appendQueryParameter("id", det.id.toString())
+                                .build()
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "${det.title}\n$deepLink")
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(shareIntent, "Atlas ile paylaş"))
+                            }.onFailure {
+                                Toast.makeText(context, "Paylaşım açılamadı", Toast.LENGTH_SHORT).show()
                             }
                         }
                     )
@@ -581,7 +622,8 @@ fun DetailScreen(
                         provider = selectedSource?.providerId.orEmpty(),
                         audio = selectedSource?.audioType.orEmpty(),
                         posterUrl = det.posterUrl,
-                        backdropUrl = det.backdropUrl
+                        backdropUrl = det.backdropUrl,
+                        seasonEpisodeCounts = det.seasons.associate { it.seasonNumber to it.episodeCount }.filterValues { it > 0 }
                     )
                     val epDl = offlineDownloads.firstOrNull { it.id == epArgs.resumeKey() }
                     EpisodeRow(

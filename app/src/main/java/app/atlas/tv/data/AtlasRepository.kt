@@ -361,6 +361,17 @@ class AtlasRepository(private val settings: SettingsStore) {
         res.channels
     }
 
+    suspend fun getLiveGuide(limitPerChannel: Int = 20): List<EPGChannelSchedule> = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = Uri.parse("$base/api/live/epg").buildUpon()
+            .appendQueryParameter("mode", "guide")
+            .appendQueryParameter("limit", limitPerChannel.coerceIn(1, 48).toString())
+            .build()
+            .toString()
+        val res: LiveGuideResponse = getJson(url)
+        res.channels
+    }
+
     suspend fun getLiveEPG(): Map<String, ChannelNowNext> = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val res: LiveEPGResponse = getJson("$base/api/live/epg")

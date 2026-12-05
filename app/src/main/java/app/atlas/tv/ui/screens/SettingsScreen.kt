@@ -3,6 +3,8 @@ package app.atlas.tv.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -77,12 +79,17 @@ import app.atlas.tv.data.DiscoveredServer
 import app.atlas.tv.data.ServerHealth
 import app.atlas.tv.data.ServerMode
 import app.atlas.tv.data.AtlasSettings
+import app.atlas.tv.data.PlaybackPreferences
+import java.text.DateFormat
+import java.util.Date
 import app.atlas.tv.data.UserProfile
 import app.atlas.tv.service.AtlasServerService
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -96,6 +103,8 @@ fun SettingsScreen(isTv: Boolean = false) {
     val settings by app.settings.settingsFlow.collectAsState(initial = AtlasSettings())
     val profiles by app.settings.profilesFlow.collectAsState(initial = listOf(UserProfile()))
     val activeProfileId by app.settings.activeProfileIdFlow.collectAsState(initial = "default")
+    val playbackPreferences by app.settings.playbackPreferencesFlow.collectAsState(initial = PlaybackPreferences())
+    val epgReminders by app.settings.epgRemindersFlow.collectAsState(initial = emptyList())
     val serverStatus by AtlasServerService.state.collectAsState()
 
     var newProfileInput by remember { mutableStateOf("") }
@@ -112,6 +121,50 @@ fun SettingsScreen(isTv: Boolean = false) {
 
     var onDeviceFocused by remember { mutableStateOf(false) }
     var externalFocused by remember { mutableStateOf(false) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    val json = app.settings.exportBackupJson()
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
+                            ?: error("Backup file could not be opened")
+                    }
+                }.onSuccess {
+                    Toast.makeText(context, "Atlas yedeği kaydedildi", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, "Yedek dışa aktarılamadı: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    val json = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: error("Backup file could not be opened")
+                    }
+                    app.settings.restoreBackupJson(json)
+                }.onSuccess {
+                    val restored = app.settings.getSettings()
+                    if (restored.serverMode == ServerMode.ON_DEVICE) {
+                        val credentials = if (restored.bindLan) app.settings.ensureLanCredentials() else "" to ""
+                        AtlasServerService.start(context, restored.bindLan, restored.localPort, credentials.first, credentials.second)
+                    }
+                    Toast.makeText(context, "Profil verileri içe aktarıldı", Toast.LENGTH_SHORT).show()
+                }.onFailure {
+                    Toast.makeText(context, "Yedek içe aktarılamadı: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     suspend fun runAutoServerDiscovery(autoSelect: Boolean) {
         if (discoveringServers) return
@@ -146,6 +199,11 @@ fun SettingsScreen(isTv: Boolean = false) {
             AtlasServerService.stop(context)
             runAutoServerDiscovery(autoSelect = true)
         }
+    }
+
+    suspend fun restartLocalServer(bindLan: Boolean, port: Int) {
+        val credentials = if (bindLan) app.settings.ensureLanCredentials() else "" to ""
+        AtlasServerService.start(context, bindLan, port, credentials.first, credentials.second)
     }
 
     Column(
@@ -257,6 +315,98 @@ fun SettingsScreen(isTv: Boolean = false) {
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = AtlasColors.Surface,
+            border = BorderStroke(1.dp, AtlasColors.CardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                    Text("Sonraki bölümü otomatik oynat", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text("Bölüm bittiğinde geri sayım gösterip sıradaki bölümü başlatır.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                }
+                Switch(
+                    checked = playbackPreferences.autoPlayNextEpisode,
+                    onCheckedChange = { enabled -> scope.launch { app.settings.updateAutoPlayNextEpisode(enabled) } },
+                    colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (epgReminders.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = AtlasColors.Surface,
+                border = BorderStroke(1.dp, AtlasColors.CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text("Program Hatırlatmaları", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    epgReminders.forEach { reminder ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(reminder.startUnix * 1000L))
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(reminder.programmeTitle, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                                Text("${reminder.channelName} • $time", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                            }
+                            TvPillButton(
+                                text = "Kaldır",
+                                icon = Icons.Default.DeleteOutline,
+                                primary = false,
+                                onClick = { scope.launch { app.settings.removeEPGReminder(reminder.id) } }
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = AtlasColors.Surface,
+            border = BorderStroke(1.dp, AtlasColors.CardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text("Profilleri Yedekle", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Profil bilgileri, izleme geçmişi, favoriler ve oynatma tercihleri dışa aktarılır. İndirmeler ve LAN parolası yedeğe eklenmez.",
+                    color = AtlasColors.TextSecondary,
+                    fontSize = 11.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TvPillButton(
+                        text = "Yedek Dışa Aktar",
+                        icon = Icons.Default.Save,
+                        primary = true,
+                        onClick = { exportBackupLauncher.launch("atlas-backup.json") }
+                    )
+                    TvPillButton(
+                        text = "Yedekten Geri Yükle",
+                        icon = Icons.Default.Download,
+                        primary = false,
+                        onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         // Option 1: On-Device Server
         Surface(
             shape = RoundedCornerShape(14.dp),
@@ -273,7 +423,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                 .clickable {
                     scope.launch {
                         app.settings.updateServerMode(ServerMode.ON_DEVICE)
-                        AtlasServerService.start(context, settings.bindLan, settings.localPort)
+                        restartLocalServer(settings.bindLan, settings.localPort)
                     }
                 }
                 .focusable()
@@ -285,7 +435,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                         onClick = {
                             scope.launch {
                                 app.settings.updateServerMode(ServerMode.ON_DEVICE)
-                                AtlasServerService.start(context, settings.bindLan, settings.localPort)
+                                restartLocalServer(settings.bindLan, settings.localPort)
                             }
                         },
                         colors = RadioButtonDefaults.colors(selectedColor = AtlasColors.Accent)
@@ -314,10 +464,36 @@ fun SettingsScreen(isTv: Boolean = false) {
                             onCheckedChange = { checked ->
                                 scope.launch {
                                     app.settings.updateBindLan(checked)
-                                    AtlasServerService.start(context, checked, settings.localPort)
+                                    restartLocalServer(checked, settings.localPort)
                                 }
                             },
                             colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
+                        )
+                    }
+
+                    if (settings.bindLan) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "LAN giriş bilgileri — kullanıcı: ${settings.lanUsername}, parola: ${settings.lanPassword.ifBlank { "başlatılıyor…" }}",
+                            color = AtlasColors.Sky,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            "Bu bilgileri Kodi/VLC gibi istemcilere girin. HTTP Basic parola aktarımını şifrelemez; yalnızca güvendiğiniz ağlarda paylaşın.",
+                            color = AtlasColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TvPillButton(
+                            text = "Erişim parolasını yenile",
+                            icon = Icons.Default.Save,
+                            onClick = {
+                                scope.launch {
+                                    app.settings.rotateLanPassword()
+                                    restartLocalServer(true, settings.localPort)
+                                    Toast.makeText(context, "LAN erişim parolası yenilendi", Toast.LENGTH_SHORT).show()
+                                }
+                            }
                         )
                     }
 

@@ -99,6 +99,7 @@ fun HomeScreen(
     val app = AtlasApp.instance
     val settings by app.settings.settingsFlow.collectAsState(initial = AtlasSettings())
     val continueWatching by app.settings.continueWatchingFlow.collectAsState(initial = emptyList())
+    val watchlist by app.settings.watchlistFlow.collectAsState(initial = emptyList())
     val profiles by app.settings.profilesFlow.collectAsState(initial = listOf(UserProfile()))
     val activeProfileId by app.settings.activeProfileIdFlow.collectAsState(initial = "default")
     val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
@@ -310,6 +311,22 @@ fun HomeScreen(
                     }
                 }
 
+                if (continueWatching.isNotEmpty()) {
+                    item(key = "continue_watching", contentType = "carousel") {
+                        ContinueWatchingCarousel(
+                            items = continueWatching,
+                            onResumeClick = { entry -> onPlayNow(entry.toPlaybackArgs()) },
+                            onRemoveClick = { entry -> scope.launch { app.settings.removeContinueWatching(entry.key) } },
+                            isTv = isTv
+                        )
+                    }
+                }
+                if (watchlist.isNotEmpty()) {
+                    item(key = "watchlist", contentType = "carousel") {
+                        MediaCarousel("İzleme Listem", watchlist, onOpenDetails, isTv)
+                    }
+                }
+
                 item(key = "genre_chips", contentType = "chips") {
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = if (isTv) 22.dp else 16.dp, vertical = 6.dp),
@@ -373,18 +390,6 @@ fun HomeScreen(
                         }
                     }
                 } else {
-                    if (continueWatching.isNotEmpty()) {
-                        item(key = "continue_watching", contentType = "carousel") {
-                            ContinueWatchingCarousel(
-                                items = continueWatching,
-                                onResumeClick = { entry -> onPlayNow(entry.toPlaybackArgs()) },
-                                onRemoveClick = { entry ->
-                                    scope.launch { app.settings.removeContinueWatching(entry.key) }
-                                },
-                                isTv = isTv
-                            )
-                        }
-                    }
                     if (libraryItems.isNotEmpty()) {
                         item(key = "library", contentType = "carousel") {
                             MediaCarousel("Kitaplığım", libraryItems, onOpenDetails, isTv)

@@ -98,6 +98,19 @@ func (h *Handler) handleTMDBPerson(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleLiveEPG(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
 	mode := strings.TrimSpace(r.URL.Query().Get("mode"))
+	if mode == "guide" {
+		limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
+		if limit <= 0 {
+			limit = 20
+		}
+		rows := live.GetAllSchedules(r.Context(), limit)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"status":   "ok",
+			"count":    len(rows),
+			"channels": rows,
+		})
+		return
+	}
 	if id != "" && mode == "schedule" {
 		sched := live.GetChannelSchedule(r.Context(), id, 30)
 		_ = json.NewEncoder(w).Encode(map[string]any{
