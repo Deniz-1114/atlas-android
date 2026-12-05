@@ -403,6 +403,13 @@ data class UserProfile(
 )
 
 @Serializable
+data class MediaCollection(
+    val id: String = "",
+    val name: String = "",
+    val items: List<MediaItemSummary> = emptyList()
+)
+
+@Serializable
 data class ProfileBackup(
     val resumePositions: Map<String, Long> = emptyMap(),
     val continueWatching: List<ContinueWatchingItem> = emptyList(),
@@ -411,7 +418,8 @@ data class ProfileBackup(
     val playbackPreferences: PlaybackPreferences = PlaybackPreferences(),
     val watchlist: List<MediaItemSummary> = emptyList(),
     val watchHistory: List<MediaItemSummary> = emptyList(),
-    val epgReminders: List<EPGReminder> = emptyList()
+    val epgReminders: List<EPGReminder> = emptyList(),
+    val collections: List<MediaCollection> = emptyList()
 )
 
 @Serializable
