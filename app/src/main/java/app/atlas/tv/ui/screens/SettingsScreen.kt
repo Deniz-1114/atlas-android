@@ -95,6 +95,7 @@ import app.atlas.tv.data.UserProfile
 import app.atlas.tv.data.isValidLanCredentials
 import app.atlas.tv.service.AtlasServerService
 import app.atlas.tv.ui.components.TvChip
+import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.Dispatchers

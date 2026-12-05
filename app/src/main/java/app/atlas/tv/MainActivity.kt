@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AtlasRootApp(
     isInPipMode: Boolean,
-    deepLinkTarget: Pair<String, Int>?,
+    deepLinkTarget: DeepLinkTarget?,
     onConsumeDeepLink: () -> Unit,
     onEnterPip: () -> Unit,
     onCanAutoPipChanged: (Boolean) -> Unit,
