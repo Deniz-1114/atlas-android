@@ -62,9 +62,10 @@ jobs:
 
       - name: Rename APKs for download
         run: |
+          VERSION=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n1 | cut -d'"' -f2)
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/Atlas-v1.1.0-universal-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk dist/Atlas-v1.1.0-universal-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/Atlas-v${VERSION}-universal-debug.apk"
+          cp app/build/outputs/apk/release/app-release.apk "dist/Atlas-v${VERSION}-universal-release.apk"
           ls -lh dist/
 
       - name: Upload Atlas APKs

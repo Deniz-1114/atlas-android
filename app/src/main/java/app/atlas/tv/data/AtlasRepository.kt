@@ -2,6 +2,11 @@ package app.atlas.tv.data
 
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -9,7 +14,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import java.io.IOException
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.util.concurrent.TimeUnit
 
 class AtlasRepository(private val settings: SettingsStore) {
@@ -84,6 +92,165 @@ class AtlasRepository(private val settings: SettingsStore) {
     suspend fun checkHealth(customBaseUrl: String? = null): ServerHealth = withContext(Dispatchers.IO) {
         val base = (customBaseUrl ?: baseUrl()).trimEnd('/')
         getJson("$base/health")
+    }
+
+    suspend fun discoverServers(
+        extraCandidates: List<String> = emptyList(),
+        localPort: Int = 8085
+    ): List<DiscoveredServer> = withContext(Dispatchers.IO) {
+        val probeClient = httpClient.newBuilder()
+            .connectTimeout(450, TimeUnit.MILLISECONDS)
+            .readTimeout(900, TimeUnit.MILLISECONDS)
+            .writeTimeout(450, TimeUnit.MILLISECONDS)
+            .build()
+
+        suspend fun probeOne(rawUrl: String): DiscoveredServer? {
+            val clean = rawUrl.trim().trimEnd('/')
+            if (clean.isBlank()) return null
+            return runCatching {
+                val req = Request.Builder().url("$clean/health").get().build()
+                probeClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val body = resp.body?.string().orEmpty()
+                    if (body.isBlank()) return@use null
+                    val health = json.decodeFromString<ServerHealth>(body)
+                    if (health.status.equals("ok", ignoreCase = true) ||
+                        health.providerCount > 0 ||
+                        health.liveChannelsCount > 0
+                    ) {
+                        DiscoveredServer(url = clean, health = health)
+                    } else null
+                }
+            }.getOrNull()
+        }
+
+        val selfIps = HashSet<String>()
+        val subnetPrefixes = LinkedHashSet<String>()
+        runCatching {
+            val ifaces = NetworkInterface.getNetworkInterfaces()
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        selfIps.add(ip)
+                        if (!ip.startsWith("169.254.") && !ip.startsWith("127.")) {
+                            val parts = ip.split(".")
+                            if (parts.size == 4) {
+                                // Only scan private LAN / Tailscale-like /24s cleanly
+                                subnetPrefixes.add("${parts[0]}.${parts[1]}.${parts[2]}")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val quickCandidates = LinkedHashSet<String>()
+        extraCandidates.forEach { raw ->
+            val u = raw.trim().trimEnd('/')
+            if (u.isNotBlank()) {
+                val normalized = if (u.startsWith("http://") || u.startsWith("https://")) u else "http://$u"
+                if (!normalized.contains("127.0.0.1") && !normalized.contains("localhost")) {
+                    quickCandidates.add(normalized)
+                }
+            }
+        }
+        listOf(
+            "http://debian:$localPort",
+            "http://debian.local:$localPort",
+            "http://anthology:$localPort",
+            "http://anthology.local:$localPort",
+            "http://atlas:$localPort",
+            "http://atlas.local:$localPort",
+            "http://192.168.0.237:$localPort",
+            "http://100.87.104.11:$localPort"
+        ).forEach { quickCandidates.add(it) }
+
+        val found = LinkedHashMap<String, DiscoveredServer>()
+        val sem = Semaphore(48)
+
+        coroutineScope {
+            // Phase 1: Quick check of known hostnames & presets
+            val quickJobs = quickCandidates.map { candidate ->
+                async {
+                    sem.withPermit { probeOne(candidate) }
+                }
+            }
+            quickJobs.awaitAll().filterNotNull().forEach { srv ->
+                found.putIfAbsent(srv.url, srv)
+            }
+
+            // Phase 2: Parallel /24 LAN scan across active non-loopback IPv4 subnets
+            val lanTargets = ArrayList<String>()
+            for (prefix in subnetPrefixes.take(2)) {
+                for (host in 1..254) {
+                    val ip = "$prefix.$host"
+                    if (selfIps.contains(ip)) continue
+                    val url = "http://$ip:$localPort"
+                    if (!found.containsKey(url)) {
+                        lanTargets.add(url)
+                    }
+                }
+            }
+            val lanJobs = lanTargets.map { target ->
+                async {
+                    sem.withPermit { probeOne(target) }
+                }
+            }
+            lanJobs.awaitAll().filterNotNull().forEach { srv ->
+                found.putIfAbsent(srv.url, srv)
+            }
+        }
+
+        found.values.toList()
+    }
+
+    suspend fun checkLatestRelease(): AppReleaseInfo? = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("https://api.github.com/repos/Deniz-1114/atlas-android/releases/latest")
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "AtlasAndroidApp")
+            .get()
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@withContext null
+            val body = resp.body?.string().orEmpty()
+            if (body.isBlank()) return@withContext null
+            val obj = JSONObject(body)
+            val tag = obj.optString("tag_name").trim()
+            if (tag.isBlank()) return@withContext null
+            val htmlUrl = obj.optString("html_url").ifBlank {
+                "https://github.com/Deniz-1114/atlas-android/releases/latest"
+            }
+            val notes = obj.optString("body").trim()
+            var apkUrl = ""
+            val assets = obj.optJSONArray("assets")
+            if (assets != null) {
+                for (i in 0 until assets.length()) {
+                    val asset = assets.optJSONObject(i) ?: continue
+                    val name = asset.optString("name")
+                    val dl = asset.optString("browser_download_url")
+                    if (name.endsWith("release.apk", ignoreCase = true) && dl.isNotBlank()) {
+                        apkUrl = dl
+                        break
+                    }
+                    if (apkUrl.isBlank() && name.endsWith(".apk", ignoreCase = true) && dl.isNotBlank()) {
+                        apkUrl = dl
+                    }
+                }
+            }
+            AppReleaseInfo(
+                tagName = tag,
+                versionName = tag.removePrefix("v").removePrefix("V"),
+                htmlUrl = htmlUrl,
+                apkDownloadUrl = apkUrl.ifBlank { htmlUrl },
+                releaseNotes = notes
+            )
+        }
     }
 
     suspend fun getHome(): TMDBHomeResponse = withContext(Dispatchers.IO) {

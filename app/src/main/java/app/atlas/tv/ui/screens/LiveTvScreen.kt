@@ -4,8 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,8 @@ import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -43,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -98,6 +103,7 @@ fun LiveTvScreen(
 
     var channels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
     var epgMap by remember { mutableStateOf<Map<String, ChannelNowNext>>(emptyMap()) }
+    val favoriteIds by app.settings.favoriteLiveIdsFlow.collectAsState(initial = emptySet())
     var selectedGroup by remember { mutableStateOf("Tümü") }
     var query by remember { mutableStateOf("") }
     var showTvSearch by remember { mutableStateOf(false) }
@@ -142,14 +148,23 @@ fun LiveTvScreen(
 
     val groups = remember(channels) {
         val g = channels.map { it.cleanGroup }.filter { it.isNotBlank() }.distinct()
-        listOf("Tümü") + g
+        listOf("Tümü", "Favoriler") + g
     }
 
-    val filtered = remember(channels, selectedGroup, query) {
-        channels.filter { ch ->
-            val groupOk = selectedGroup == "Tümü" || ch.cleanGroup == selectedGroup
+    val filtered = remember(channels, selectedGroup, query, favoriteIds) {
+        val baseList = channels.filter { ch ->
+            val groupOk = when (selectedGroup) {
+                "Tümü" -> true
+                "Favoriler" -> favoriteIds.contains(ch.id)
+                else -> ch.cleanGroup == selectedGroup
+            }
             val queryOk = query.isBlank() || ch.name.contains(query, ignoreCase = true) || ch.cleanGroup.contains(query, ignoreCase = true)
             groupOk && queryOk
+        }
+        if (selectedGroup == "Tümü" && favoriteIds.isNotEmpty()) {
+            baseList.sortedByDescending { favoriteIds.contains(it.id) }
+        } else {
+            baseList
         }
     }
 
@@ -326,6 +341,13 @@ fun LiveTvScreen(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(errorMsg.orEmpty(), color = AtlasColors.Error)
             }
+        } else if (selectedGroup == "Favoriler" && filtered.isEmpty()) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    "Henüz favori kanal yok. Yıldız simgesine tıklayın veya kanala basılı tutun.",
+                    color = AtlasColors.TextSecondary
+                )
+            }
         } else {
             val playbackQueue = remember(filtered, epgMap) {
                 filtered.map { ch ->
@@ -356,6 +378,8 @@ fun LiveTvScreen(
                         epg = epg,
                         nowSec = nowSec,
                         isTv = isTv,
+                        isFavorite = favoriteIds.contains(ch.id),
+                        onToggleFavorite = { scope.launch { app.settings.toggleFavoriteLiveChannel(ch.id) } },
                         modifier = if (idx == 0) Modifier.focusRequester(firstChannelFocus) else Modifier,
                         onClick = {
                             onPlayChannel(
@@ -375,12 +399,15 @@ fun LiveTvScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LiveChannelCard(
     channel: LiveChannel,
     epg: ChannelNowNext?,
     nowSec: Long,
     isTv: Boolean,
+    isFavorite: Boolean,
+    onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -409,7 +436,10 @@ private fun LiveChannelCard(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onToggleFavorite
+            )
             .focusable()
     ) {
         Column(modifier = Modifier.padding(if (isTv) 14.dp else 12.dp)) {
@@ -451,6 +481,16 @@ private fun LiveChannelCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                TvIconButton(
+                    icon = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                    contentDescription = if (isFavorite) "Favorilerden Çıkar" else "Favoriye Ekle",
+                    onClick = onToggleFavorite,
+                    size = 32.dp,
+                    iconSize = 17.dp,
+                    tint = if (isFavorite) AtlasColors.AccentGold else AtlasColors.TextSecondary,
+                    containerColor = Color.Transparent
+                )
+                Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
                     contentDescription = "İzle",

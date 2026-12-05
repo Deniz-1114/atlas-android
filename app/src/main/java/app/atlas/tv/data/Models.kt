@@ -228,7 +228,75 @@ data class PlaybackArgs(
     val totalEpisodes: Int = 1,
     val provider: String = "",
     val audio: String = "",
-    val quality: String = ""
+    val quality: String = "",
+    val posterUrl: String = "",
+    val backdropUrl: String = ""
 ) {
     fun resumeKey(): String = if (isLive) "" else "$mediaType:$tmdbId:s${season}e${episode}"
 }
+
+@Immutable
+@Serializable
+data class ContinueWatchingItem(
+    val key: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val mediaType: String = "movie",
+    val tmdbId: Int = 0,
+    val originalTitle: String = "",
+    val year: String = "",
+    val season: Int = 1,
+    val episode: Int = 1,
+    val totalEpisodes: Int = 1,
+    val posterUrl: String = "",
+    val backdropUrl: String = "",
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val updatedAtMs: Long = 0L
+) {
+    val progress: Float
+        get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val remainingMinutes: Int
+        get() = if (durationMs > positionMs) ((durationMs - positionMs) / 60_000L).toInt().coerceAtLeast(1) else 0
+
+    fun toPlaybackArgs(): PlaybackArgs = PlaybackArgs(
+        title = title,
+        subtitle = subtitle,
+        isLive = false,
+        mediaType = mediaType,
+        tmdbId = tmdbId,
+        originalTitle = originalTitle,
+        year = year,
+        season = season,
+        episode = episode,
+        totalEpisodes = totalEpisodes,
+        posterUrl = posterUrl,
+        backdropUrl = backdropUrl
+    )
+
+    fun toMediaSummary(): MediaItemSummary = MediaItemSummary(
+        id = tmdbId,
+        title = title,
+        originalTitle = originalTitle,
+        year = year,
+        type = mediaType,
+        posterUrl = posterUrl,
+        backdropUrl = backdropUrl
+    )
+}
+
+@Immutable
+data class AppReleaseInfo(
+    val tagName: String,
+    val versionName: String,
+    val htmlUrl: String,
+    val apkDownloadUrl: String,
+    val releaseNotes: String
+)
+
+@Immutable
+data class DiscoveredServer(
+    val url: String,
+    val health: ServerHealth
+)

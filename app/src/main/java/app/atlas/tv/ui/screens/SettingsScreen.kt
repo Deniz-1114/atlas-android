@@ -1,5 +1,8 @@
 package app.atlas.tv.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -24,9 +27,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -62,6 +69,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
+import app.atlas.tv.BuildConfig
+import app.atlas.tv.data.AppReleaseInfo
+import app.atlas.tv.data.DiscoveredServer
 import app.atlas.tv.data.ServerHealth
 import app.atlas.tv.data.ServerMode
 import app.atlas.tv.data.AtlasSettings
@@ -87,9 +97,50 @@ fun SettingsScreen(isTv: Boolean = false) {
     var testResult by remember { mutableStateOf<String?>(null) }
     var healthInfo by remember { mutableStateOf<ServerHealth?>(null) }
     var testing by remember { mutableStateOf(false) }
+    var discoveringServers by remember { mutableStateOf(false) }
+    var discoveredServers by remember { mutableStateOf<List<DiscoveredServer>>(emptyList()) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateMessage by remember { mutableStateOf<String?>(null) }
+    var latestRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var updateAvailable by remember { mutableStateOf(false) }
 
     var onDeviceFocused by remember { mutableStateOf(false) }
     var externalFocused by remember { mutableStateOf(false) }
+
+    suspend fun runAutoServerDiscovery(autoSelect: Boolean) {
+        if (discoveringServers) return
+        discoveringServers = true
+        testResult = "Ağdaki Anthology / Atlas sunucuları otomatik aranıyor..."
+        val found = runCatching {
+            app.repository.discoverServers(
+                extraCandidates = listOf(externalInput.trim(), settings.externalUrl),
+                localPort = settings.localPort
+            )
+        }.getOrDefault(emptyList())
+        discoveredServers = found
+        if (found.isNotEmpty()) {
+            val best = found.first()
+            if (autoSelect) {
+                externalInput = best.url
+                healthInfo = best.health
+                app.settings.updateExternalUrl(best.url)
+                testResult = "Otomatik bulundu ve seçildi: ${best.url} • ${best.health.providerCount} Sağlayıcı • ${best.health.liveChannelsCount} Canlı Kanal"
+            } else {
+                testResult = "${found.size} sunucu bulundu. Seçmek için birine tıklayın."
+            }
+        } else {
+            testResult = "Ağda otomatik sunucu bulunamadı. Adresi elle girebilirsiniz."
+        }
+        discoveringServers = false
+    }
+
+    fun selectExternalServerMode() {
+        scope.launch {
+            app.settings.updateServerMode(ServerMode.EXTERNAL)
+            AtlasServerService.stop(context)
+            runAutoServerDiscovery(autoSelect = true)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -204,24 +255,14 @@ fun SettingsScreen(isTv: Boolean = false) {
                 .fillMaxWidth()
                 .onFocusChanged { externalFocused = it.isFocused }
                 .clip(RoundedCornerShape(14.dp))
-                .clickable {
-                    scope.launch {
-                        app.settings.updateServerMode(ServerMode.EXTERNAL)
-                        AtlasServerService.stop(context)
-                    }
-                }
+                .clickable { selectExternalServerMode() }
                 .focusable()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(
                         selected = settings.serverMode == ServerMode.EXTERNAL,
-                        onClick = {
-                            scope.launch {
-                                app.settings.updateServerMode(ServerMode.EXTERNAL)
-                                AtlasServerService.stop(context)
-                            }
-                        },
+                        onClick = { selectExternalServerMode() },
                         colors = RadioButtonDefaults.colors(selectedColor = AtlasColors.Accent)
                     )
                     Icon(Icons.Default.Cloud, contentDescription = null, tint = AtlasColors.AccentGold)
@@ -289,8 +330,52 @@ fun SettingsScreen(isTv: Boolean = false) {
                     }
                 }
 
+                if (discoveringServers) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = AtlasColors.Accent
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Yerel ağ (LAN) ve Tailscale taranıyor...", color = AtlasColors.Sky, fontSize = 12.sp)
+                    }
+                }
+
+                if (discoveredServers.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Bulunan Sunucular", color = AtlasColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        discoveredServers.forEach { srv ->
+                            val shortUrl = srv.url.removePrefix("http://").removePrefix("https://")
+                            TvChip(
+                                label = "$shortUrl (${srv.health.liveChannelsCount} Kanal)",
+                                selected = externalInput.trim().equals(srv.url, ignoreCase = true),
+                                onClick = {
+                                    externalInput = srv.url
+                                    healthInfo = srv.health
+                                    scope.launch {
+                                        app.settings.updateExternalUrl(srv.url)
+                                        app.settings.updateServerMode(ServerMode.EXTERNAL)
+                                        AtlasServerService.stop(context)
+                                        testResult = "Seçildi: ${srv.url} • ${srv.health.providerCount} Sağlayıcı • ${srv.health.liveChannelsCount} Canlı Kanal"
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     TvPillButton(
                         text = "Kaydet ve Kullan",
                         icon = Icons.Default.Save,
@@ -303,6 +388,13 @@ fun SettingsScreen(isTv: Boolean = false) {
                                 testResult = "Harici sunucu kaydedildi."
                             }
                         }
+                    )
+                    TvPillButton(
+                        text = if (discoveringServers) "Aranıyor..." else "Otomatik Ara",
+                        icon = Icons.Default.Search,
+                        primary = false,
+                        enabled = !discoveringServers,
+                        onClick = { scope.launch { runAutoServerDiscovery(autoSelect = true) } }
                     )
                     TvPillButton(
                         text = if (testing) "Test Ediliyor..." else "Bağlantıyı Test Et",
@@ -340,19 +432,91 @@ fun SettingsScreen(isTv: Boolean = false) {
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        TvPillButton(
-            text = "İzleme Geçmişini Sıfırla",
-            icon = Icons.Default.DeleteOutline,
-            primary = false,
-            onClick = {
-                scope.launch {
-                    app.settings.clearResumePositions()
-                    testResult = "Kaldığı yerden devam etme geçmişi temizlendi."
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TvPillButton(
+                text = "İzleme Geçmişini Sıfırla",
+                icon = Icons.Default.DeleteOutline,
+                primary = false,
+                onClick = {
+                    scope.launch {
+                        app.settings.clearResumePositions()
+                        testResult = "Kaldığı yerden devam etme geçmişi temizlendi."
+                    }
                 }
+            )
+            TvPillButton(
+                text = if (checkingUpdate) "Kontrol Ediliyor..." else "Güncellemeleri Kontrol Et",
+                icon = Icons.Default.SystemUpdate,
+                primary = false,
+                enabled = !checkingUpdate,
+                onClick = {
+                    scope.launch {
+                        checkingUpdate = true
+                        updateMessage = null
+                        val rel = runCatching { app.repository.checkLatestRelease() }.getOrNull()
+                        latestRelease = rel
+                        if (rel == null) {
+                            updateAvailable = false
+                            updateMessage = "GitHub sürüm bilgisi alınamadı."
+                        } else {
+                            val currentVer = BuildConfig.VERSION_NAME.substringBefore("-")
+                            val newer = isNewerSemver(rel.versionName, currentVer)
+                            updateAvailable = newer
+                            updateMessage = if (newer) {
+                                "Yeni sürüm bulundu: ${rel.tagName} (Mevcut: v$currentVer)"
+                            } else {
+                                "Güncelsiniz • Mevcut: v$currentVer (Son sürüm: ${rel.tagName})"
+                            }
+                        }
+                        checkingUpdate = false
+                    }
+                }
+            )
+        }
+
+        if (updateMessage != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = updateMessage.orEmpty(),
+                color = if (updateAvailable) AtlasColors.Accent else AtlasColors.Sky,
+                fontSize = 13.sp,
+                fontWeight = if (updateAvailable) FontWeight.SemiBold else FontWeight.Normal
+            )
+            if (updateAvailable && latestRelease != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                TvPillButton(
+                    text = "${latestRelease!!.tagName} APK İndir",
+                    icon = Icons.Default.Download,
+                    primary = true,
+                    onClick = {
+                        val url = latestRelease!!.apkDownloadUrl
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }.onFailure {
+                            Toast.makeText(context, "Tarayıcı açılamadı", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
             }
-        )
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
-        Text("Atlas v1.1.0 • app.atlas.tv", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+        Text("Atlas v1.1.1 • app.atlas.tv", color = AtlasColors.TextSecondary, fontSize = 12.sp)
     }
+}
+
+private fun isNewerSemver(remote: String, current: String): Boolean {
+    val rParts = remote.trim().removePrefix("v").removePrefix("V").split(".").map { it.toIntOrNull() ?: 0 }
+    val cParts = current.trim().removePrefix("v").removePrefix("V").split(".").map { it.toIntOrNull() ?: 0 }
+    val maxLen = maxOf(rParts.size, cParts.size)
+    for (i in 0 until maxLen) {
+        val r = rParts.getOrElse(i) { 0 }
+        val c = cParts.getOrElse(i) { 0 }
+        if (r > c) return true
+        if (r < c) return false
+    }
+    return false
 }

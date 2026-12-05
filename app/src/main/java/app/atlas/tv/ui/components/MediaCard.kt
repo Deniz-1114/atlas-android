@@ -3,8 +3,10 @@ package app.atlas.tv.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.atlas.tv.data.ContinueWatchingItem
 import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.ui.theme.AtlasColors
 import app.atlas.tv.ui.theme.mediaTypeLabel
@@ -204,6 +208,153 @@ fun MediaCarousel(
                     width = cardWidth,
                     onClick = { onItemClick(item) }
                 )
+            }
+        }
+        Spacer(modifier = Modifier.height(if (isTv) 14.dp else 10.dp))
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ContinueWatchingCarousel(
+    items: List<ContinueWatchingItem>,
+    onResumeClick: (ContinueWatchingItem) -> Unit,
+    onRemoveClick: (ContinueWatchingItem) -> Unit,
+    isTv: Boolean = false
+) {
+    if (items.isEmpty()) return
+    val context = LocalContext.current
+    val cardWidth = if (isTv) 216.dp else 184.dp
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Devam Et",
+            color = AtlasColors.TextPrimary,
+            fontSize = if (isTv) 20.sp else 17.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 8.dp)
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = if (isTv) 18.dp else 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isTv) 12.dp else 10.dp)
+        ) {
+            items(
+                items = items,
+                key = { it.key },
+                contentType = { "continue_card" }
+            ) { entry ->
+                var focused by remember { mutableStateOf(false) }
+                val scale by animateFloatAsState(
+                    targetValue = if (focused) 1.045f else 1f,
+                    animationSpec = tween(75),
+                    label = "cwScale"
+                )
+                val imgUrl = entry.backdropUrl.ifBlank { entry.posterUrl }
+                val imgReq = remember(imgUrl) {
+                    ImageRequest.Builder(context)
+                        .data(imgUrl)
+                        .size(480, 270)
+                        .build()
+                }
+
+                Column(
+                    modifier = Modifier
+                        .width(cardWidth)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .onFocusChanged { focused = it.isFocused }
+                        .combinedClickable(
+                            onClick = { onResumeClick(entry) },
+                            onLongClick = { onRemoveClick(entry) }
+                        )
+                        .focusable()
+                        .padding(4.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = AtlasColors.SurfaceVariant,
+                        border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            AsyncImage(
+                                model = imgReq,
+                                contentDescription = entry.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.24f))
+                            )
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.72f),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier.align(Alignment.Center)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = "Devam Et",
+                                    tint = if (focused) AtlasColors.Accent else Color.White,
+                                    modifier = Modifier
+                                        .padding(6.dp)
+                                        .size(22.dp)
+                                )
+                            }
+                            if (entry.remainingMinutes > 0) {
+                                Surface(
+                                    color = Color.Black.copy(alpha = 0.78f),
+                                    shape = RoundedCornerShape(6.dp),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(6.dp)
+                                ) {
+                                    Text(
+                                        text = "${entry.remainingMinutes} dk kaldı",
+                                        color = AtlasColors.Sky,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            LinearProgressIndicator(
+                                progress = { entry.progress.coerceAtLeast(0.04f) },
+                                color = AtlasColors.Accent,
+                                trackColor = Color.White.copy(alpha = 0.28f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(4.dp)
+                                    .align(Alignment.BottomCenter)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = entry.title,
+                        color = if (focused) Color.White else AtlasColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val meta = if (entry.mediaType != "movie") {
+                        "S${entry.season} • B${entry.episode}"
+                    } else {
+                        "Film • %${(entry.progress * 100).toInt()}"
+                    }
+                    Text(
+                        text = meta,
+                        color = AtlasColors.TextSecondary,
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                }
             }
         }
         Spacer(modifier = Modifier.height(if (isTv) 14.dp else 10.dp))

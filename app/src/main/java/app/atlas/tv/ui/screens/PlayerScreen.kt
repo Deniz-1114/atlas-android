@@ -1,8 +1,10 @@
 package app.atlas.tv.ui.screens
 
 import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,9 +38,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -116,7 +122,7 @@ private data class EmbeddedTrackItem(
     val selected: Boolean
 )
 
-@OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlayerScreen(
     initialArgs: PlaybackArgs,
@@ -150,7 +156,19 @@ fun PlayerScreen(
     var availableLiveSources by remember { mutableStateOf<List<LiveSourceInfo>>(emptyList()) }
     var loadingSources by remember { mutableStateOf(false) }
     var selectedSubLang by remember { mutableStateOf("tr") }
+    var showNextCountdown by remember { mutableStateOf(false) }
+    var nextCountdownSec by remember { mutableIntStateOf(5) }
     val playPauseFocus = remember { FocusRequester() }
+    val nextNowFocus = remember { FocusRequester() }
+
+    fun playNextEpisodeNow() {
+        showNextCountdown = false
+        val nextEp = currentArgs.episode + 1
+        currentArgs = currentArgs.copy(
+            episode = nextEp,
+            subtitle = "S${currentArgs.season} • E$nextEp"
+        )
+    }
 
     fun zapLiveChannel(delta: Int) {
         if (!currentArgs.isLive || liveChannelQueue.size <= 1) return
@@ -162,8 +180,9 @@ fun PlayerScreen(
         reloadNonce++
     }
 
-    BackHandler(enabled = showControls || showSourcesDialog || showSubtitlesDialog) {
+    BackHandler(enabled = showControls || showSourcesDialog || showSubtitlesDialog || showNextCountdown) {
         when {
+            showNextCountdown -> showNextCountdown = false
             showSourcesDialog -> showSourcesDialog = false
             showSubtitlesDialog -> showSubtitlesDialog = false
             showControls -> showControls = false
@@ -280,6 +299,14 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_ENDED &&
+                    !currentArgs.isLive &&
+                    currentArgs.mediaType != "movie" &&
+                    currentArgs.episode < currentArgs.totalEpisodes
+                ) {
+                    nextCountdownSec = 5
+                    showNextCountdown = true
+                }
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -297,10 +324,10 @@ fun PlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
-            val key = currentArgs.resumeKey()
+            val argsSnapshot = currentArgs
             val pos = exoPlayer.currentPosition
             val dur = exoPlayer.duration
-            scope.launch { app.settings.saveResumePosition(key, pos, dur) }
+            scope.launch { app.settings.saveContinueWatching(argsSnapshot, pos, dur) }
             exoPlayer.removeListener(listener)
             exoPlayer.release()
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -309,6 +336,7 @@ fun PlayerScreen(
 
     // Probe stream MIME type (HLS vs MP4/MKV) and start playback immediately
     LaunchedEffect(currentArgs, selectedSubLang, reloadNonce) {
+        showNextCountdown = false
         errorMsg = null
         isBuffering = true
         try {
@@ -393,9 +421,25 @@ fun PlayerScreen(
             }
             tick++
             if (tick % 25 == 0 && !currentArgs.isLive) {
-                app.settings.saveResumePosition(currentArgs.resumeKey(), positionMs, dur)
+                app.settings.saveContinueWatching(currentArgs, positionMs, dur)
             }
             delay(400)
+        }
+    }
+
+    // Auto-play countdown when a series/anime episode finishes
+    LaunchedEffect(showNextCountdown) {
+        if (!showNextCountdown) return@LaunchedEffect
+        if (isTv) {
+            runCatching { nextNowFocus.requestFocus() }
+        }
+        for (sec in 5 downTo 1) {
+            nextCountdownSec = sec
+            delay(1000)
+            if (!showNextCountdown) return@LaunchedEffect
+        }
+        if (showNextCountdown) {
+            playNextEpisodeNow()
         }
     }
 
@@ -564,7 +608,10 @@ fun PlayerScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(errorMsg.orEmpty(), color = AtlasColors.TextSecondary, fontSize = 13.sp)
                     Spacer(modifier = Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         TvPillButton(
                             text = "Tekrar Dene",
                             icon = Icons.Default.Refresh,
@@ -578,10 +625,73 @@ fun PlayerScreen(
                             onClick = { openSourceSwitcher() }
                         )
                         TvPillButton(
+                            text = "Harici Oynatıcı",
+                            icon = Icons.Default.OpenInNew,
+                            primary = false,
+                            onClick = {
+                                scope.launch {
+                                    val base = app.repository.baseUrl()
+                                    val streamUrl = app.repository.buildStreamUrl(base, currentArgs)
+                                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                                        setDataAndType(Uri.parse(streamUrl), "video/*")
+                                        putExtra("title", currentArgs.title)
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent.createChooser(intent, "Harici Oynatıcı Seç (VLC / MX)"))
+                                    }.onFailure {
+                                        Toast.makeText(context, "VLC veya MX Player bulunamadı", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        )
+                        TvPillButton(
                             text = "Geri Dön",
                             icon = Icons.AutoMirrored.Filled.ArrowBack,
                             primary = false,
                             onClick = onBack
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showNextCountdown && errorMsg == null) {
+            Surface(
+                color = AtlasColors.Surface.copy(alpha = 0.94f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(2.dp, AtlasColors.Accent),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(28.dp)
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text(
+                        text = "Sonraki Bölüm: S${currentArgs.season} • B${currentArgs.episode + 1}",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "$nextCountdownSec sn içinde otomatik başlıyor...",
+                        color = AtlasColors.Accent,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TvPillButton(
+                            text = "Hemen Başlat",
+                            icon = Icons.Default.SkipNext,
+                            primary = true,
+                            onClick = { playNextEpisodeNow() },
+                            modifier = Modifier.focusRequester(nextNowFocus)
+                        )
+                        TvPillButton(
+                            text = "İptal",
+                            icon = Icons.Default.Close,
+                            primary = false,
+                            onClick = { showNextCountdown = false }
                         )
                     }
                 }

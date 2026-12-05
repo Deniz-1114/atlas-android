@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
@@ -52,8 +54,10 @@ import app.atlas.tv.data.PlaybackArgs
 import app.atlas.tv.data.ServerMode
 import app.atlas.tv.data.TMDBHomeResponse
 import app.atlas.tv.data.AtlasSettings
+import app.atlas.tv.ui.components.ContinueWatchingCarousel
 import app.atlas.tv.ui.components.HeroBanner
 import app.atlas.tv.ui.components.MediaCarousel
+import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
@@ -69,10 +73,12 @@ fun HomeScreen(
 ) {
     val app = AtlasApp.instance
     val settings by app.settings.settingsFlow.collectAsState(initial = AtlasSettings())
+    val continueWatching by app.settings.continueWatchingFlow.collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
 
     var homeData by remember { mutableStateOf<TMDBHomeResponse?>(null) }
     var libraryItems by remember { mutableStateOf<List<MediaItemSummary>>(emptyList()) }
+    var selectedGenre by remember { mutableStateOf("Tümü") }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val heroPlayFocus = remember { FocusRequester() }
@@ -208,6 +214,29 @@ fun HomeScreen(
             }
         } else {
             val data = homeData ?: return
+            val allUnique = remember(data) {
+                (data.trending + data.popularMovies + data.popularSeries + data.popularAnime + data.topRatedMovies + data.topRatedSeries)
+                    .distinctBy { "${it.type}:${it.id}" }
+            }
+            val availableGenres = remember(allUnique) {
+                val counts = linkedMapOf<String, Int>()
+                allUnique.forEach { item ->
+                    item.genres.forEach { g ->
+                        if (g.isNotBlank()) counts[g] = (counts[g] ?: 0) + 1
+                    }
+                }
+                val top = counts.entries.sortedByDescending { it.value }.map { it.key }.take(10)
+                if (top.isNotEmpty()) listOf("Tümü") + top
+                else listOf("Tümü", "Aksiyon", "Komedi", "Dram", "Bilim Kurgu", "Korku", "Animasyon", "Gerilim")
+            }
+            val genreMatches = remember(allUnique, selectedGenre) {
+                if (selectedGenre == "Tümü") emptyList()
+                else allUnique.filter { item ->
+                    item.genres.any { it.equals(selectedGenre, ignoreCase = true) } ||
+                        (selectedGenre == "Animasyon" && item.type == "anime")
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 28.dp)
@@ -227,7 +256,9 @@ fun HomeScreen(
                                         originalTitle = hero.originalTitle,
                                         year = hero.year,
                                         season = 1,
-                                        episode = 1
+                                        episode = 1,
+                                        posterUrl = hero.posterUrl,
+                                        backdropUrl = hero.backdropUrl
                                     )
                                 )
                             },
@@ -236,28 +267,78 @@ fun HomeScreen(
                     }
                 }
 
-                if (libraryItems.isNotEmpty()) {
-                    item(key = "library", contentType = "carousel") {
-                        MediaCarousel("Kitaplığım", libraryItems, onOpenDetails, isTv)
+                item(key = "genre_chips", contentType = "chips") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = if (isTv) 22.dp else 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(availableGenres, key = { it }) { g ->
+                            TvChip(
+                                label = g,
+                                selected = selectedGenre == g,
+                                onClick = { selectedGenre = g }
+                            )
+                        }
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
-                item(key = "trending", contentType = "carousel") {
-                    MediaCarousel("Haftanın Trendleri", data.trending, onOpenDetails, isTv)
-                }
-                item(key = "pop_movies", contentType = "carousel") {
-                    MediaCarousel("Popüler Filmler", data.popularMovies, onOpenDetails, isTv)
-                }
-                item(key = "pop_series", contentType = "carousel") {
-                    MediaCarousel("Popüler Diziler", data.popularSeries, onOpenDetails, isTv)
-                }
-                item(key = "pop_anime", contentType = "carousel") {
-                    MediaCarousel("Popüler Animeler", data.popularAnime, onOpenDetails, isTv)
-                }
-                item(key = "top_movies", contentType = "carousel") {
-                    MediaCarousel("En Yüksek Puanlı Filmler", data.topRatedMovies, onOpenDetails, isTv)
-                }
-                item(key = "top_series", contentType = "carousel") {
-                    MediaCarousel("En Yüksek Puanlı Diziler", data.topRatedSeries, onOpenDetails, isTv)
+
+                if (selectedGenre != "Tümü") {
+                    item(key = "genre_all", contentType = "carousel") {
+                        val movies = genreMatches.filter { it.type == "movie" }
+                        val series = genreMatches.filter { it.type != "movie" }
+                        Column {
+                            if (movies.isNotEmpty()) {
+                                MediaCarousel("$selectedGenre Filmleri", movies, onOpenDetails, isTv)
+                            }
+                            if (series.isNotEmpty()) {
+                                MediaCarousel("$selectedGenre Dizileri & Animeler", series, onOpenDetails, isTv)
+                            }
+                            if (genreMatches.isEmpty()) {
+                                Text(
+                                    text = "Bu türde öne çıkan içerik bulunamadı.",
+                                    color = AtlasColors.TextSecondary,
+                                    modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 16.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    if (continueWatching.isNotEmpty()) {
+                        item(key = "continue_watching", contentType = "carousel") {
+                            ContinueWatchingCarousel(
+                                items = continueWatching,
+                                onResumeClick = { entry -> onPlayNow(entry.toPlaybackArgs()) },
+                                onRemoveClick = { entry ->
+                                    scope.launch { app.settings.removeContinueWatching(entry.key) }
+                                },
+                                isTv = isTv
+                            )
+                        }
+                    }
+                    if (libraryItems.isNotEmpty()) {
+                        item(key = "library", contentType = "carousel") {
+                            MediaCarousel("Kitaplığım", libraryItems, onOpenDetails, isTv)
+                        }
+                    }
+                    item(key = "trending", contentType = "carousel") {
+                        MediaCarousel("Haftanın Trendleri", data.trending, onOpenDetails, isTv)
+                    }
+                    item(key = "pop_movies", contentType = "carousel") {
+                        MediaCarousel("Popüler Filmler", data.popularMovies, onOpenDetails, isTv)
+                    }
+                    item(key = "pop_series", contentType = "carousel") {
+                        MediaCarousel("Popüler Diziler", data.popularSeries, onOpenDetails, isTv)
+                    }
+                    item(key = "pop_anime", contentType = "carousel") {
+                        MediaCarousel("Popüler Animeler", data.popularAnime, onOpenDetails, isTv)
+                    }
+                    item(key = "top_movies", contentType = "carousel") {
+                        MediaCarousel("En Yüksek Puanlı Filmler", data.topRatedMovies, onOpenDetails, isTv)
+                    }
+                    item(key = "top_series", contentType = "carousel") {
+                        MediaCarousel("En Yüksek Puanlı Diziler", data.topRatedSeries, onOpenDetails, isTv)
+                    }
                 }
             }
         }

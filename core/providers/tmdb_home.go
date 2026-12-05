@@ -131,7 +131,60 @@ func (r tmdbRawListItem) toSearchResult(forcedType string) (TMDBSearchResult, bo
 		BackdropURL:   backdrop,
 		Overview:      r.Overview,
 		Rating:        r.VoteAverage,
+		Genres:        tmdbGenreNames(r.GenreIDs),
 	}, true
+}
+
+func tmdbGenreNames(ids []int) []string {
+	if len(ids) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		name := ""
+		switch id {
+		case 28, 10759:
+			name = "Aksiyon"
+		case 12:
+			name = "Macera"
+		case 16:
+			name = "Animasyon"
+		case 35:
+			name = "Komedi"
+		case 80:
+			name = "Suç"
+		case 99:
+			name = "Belgesel"
+		case 18:
+			name = "Dram"
+		case 10751:
+			name = "Aile"
+		case 14:
+			name = "Fantastik"
+		case 36:
+			name = "Tarih"
+		case 27:
+			name = "Korku"
+		case 9648:
+			name = "Gizem"
+		case 10749:
+			name = "Romantik"
+		case 878, 10765:
+			name = "Bilim Kurgu"
+		case 53:
+			name = "Gerilim"
+		case 10752, 10768:
+			name = "Savaş"
+		}
+		if name != "" {
+			if _, ok := seen[name]; !ok {
+				seen[name] = struct{}{}
+				out = append(out, name)
+			}
+		}
+	}
+	return out
 }
 
 var (

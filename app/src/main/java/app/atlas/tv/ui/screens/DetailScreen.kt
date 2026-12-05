@@ -1,5 +1,8 @@
 package app.atlas.tv.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -9,6 +12,8 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +31,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.OndemandVideo
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -70,6 +77,7 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(
     mediaType: String,
@@ -79,6 +87,7 @@ fun DetailScreen(
     onOpenDetails: (MediaItemSummary) -> Unit,
     onPlay: (PlaybackArgs) -> Unit
 ) {
+    val context = LocalContext.current
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
 
@@ -262,8 +271,9 @@ fun DetailScreen(
         // Action Buttons & Overview
         item(key = "actions") {
             Column(modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val resumeText = if (!isSeries && resumeMs > 10_000L) {
@@ -276,28 +286,28 @@ fun DetailScreen(
                         "İzle"
                     }
 
+                    val epNum = episodes.firstOrNull()?.episodeNumber ?: 1
+                    val primaryPlayArgs = PlaybackArgs(
+                        title = det.title,
+                        subtitle = if (isSeries) "S${selectedSeason} • E${epNum}" else det.year,
+                        mediaType = det.type,
+                        tmdbId = det.id,
+                        originalTitle = det.originalTitle,
+                        year = det.year,
+                        season = selectedSeason,
+                        episode = epNum,
+                        totalEpisodes = episodes.size.coerceAtLeast(1),
+                        provider = selectedSource?.providerId.orEmpty(),
+                        audio = selectedSource?.audioType.orEmpty(),
+                        posterUrl = det.posterUrl,
+                        backdropUrl = det.backdropUrl
+                    )
+
                     TvPillButton(
                         text = resumeText,
                         icon = Icons.Default.PlayArrow,
                         primary = true,
-                        onClick = {
-                            val epNum = episodes.firstOrNull()?.episodeNumber ?: 1
-                            onPlay(
-                                PlaybackArgs(
-                                    title = det.title,
-                                    subtitle = if (isSeries) "S${selectedSeason} • E${epNum}" else det.year,
-                                    mediaType = det.type,
-                                    tmdbId = det.id,
-                                    originalTitle = det.originalTitle,
-                                    year = det.year,
-                                    season = selectedSeason,
-                                    episode = epNum,
-                                    totalEpisodes = episodes.size.coerceAtLeast(1),
-                                    provider = selectedSource?.providerId.orEmpty(),
-                                    audio = selectedSource?.audioType.orEmpty()
-                                )
-                            )
-                        },
+                        onClick = { onPlay(primaryPlayArgs) },
                         modifier = if (isTv) Modifier.focusRequester(playFocus) else Modifier
                     )
 
@@ -312,6 +322,43 @@ fun DetailScreen(
                                     if (app.repository.removeFromLibrary(libId)) inLibrary = false
                                 } else {
                                     if (app.repository.addToLibrary(summary)) inLibrary = true
+                                }
+                            }
+                        }
+                    )
+
+                    if (det.trailerKey.isNotBlank()) {
+                        TvPillButton(
+                            text = "Fragman",
+                            icon = Icons.Default.OndemandVideo,
+                            primary = false,
+                            onClick = {
+                                val ytUri = Uri.parse("https://www.youtube.com/watch?v=${det.trailerKey}")
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, ytUri))
+                                }.onFailure {
+                                    Toast.makeText(context, "Fragman açılacak uygulama bulunamadı", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                    }
+
+                    TvPillButton(
+                        text = "Harici Oynatıcı",
+                        icon = Icons.Default.OpenInNew,
+                        primary = false,
+                        onClick = {
+                            scope.launch {
+                                val base = app.repository.baseUrl()
+                                val streamUrl = app.repository.buildStreamUrl(base, primaryPlayArgs)
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(Uri.parse(streamUrl), "video/*")
+                                    putExtra("title", det.title)
+                                }
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(intent, "Harici Oynatıcı Seç (VLC / MX)"))
+                                }.onFailure {
+                                    Toast.makeText(context, "VLC veya MX Player bulunamadı", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -415,7 +462,9 @@ fun DetailScreen(
                                     episode = ep.episodeNumber,
                                     totalEpisodes = episodes.size.coerceAtLeast(1),
                                     provider = selectedSource?.providerId.orEmpty(),
-                                    audio = selectedSource?.audioType.orEmpty()
+                                    audio = selectedSource?.audioType.orEmpty(),
+                                    posterUrl = det.posterUrl,
+                                    backdropUrl = det.backdropUrl
                                 )
                             )
                         }

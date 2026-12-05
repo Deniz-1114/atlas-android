@@ -17,14 +17,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,6 +38,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,9 +81,12 @@ fun SearchScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
 
+    val recentSearches by app.settings.recentSearchesFlow.collectAsState(initial = emptyList())
+
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("all") }
     var results by remember { mutableStateOf<List<MediaItemSummary>>(emptyList()) }
+    var trendingPreview by remember { mutableStateOf<List<MediaItemSummary>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var textFocused by remember { mutableStateOf(false) }
@@ -87,14 +94,19 @@ fun SearchScreen(
     val filterFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
 
-    val filtered = remember(results, typeFilter) {
-        if (typeFilter == "all") results
-        else results.filter { it.type.equals(typeFilter, ignoreCase = true) }
+    LaunchedEffect(Unit) {
+        trendingPreview = runCatching { app.repository.getHome().trending }.getOrDefault(emptyList())
+    }
+
+    val displayedItems = remember(query, results, trendingPreview, typeFilter) {
+        val source = if (query.trim().length >= 2) results else trendingPreview
+        if (typeFilter == "all") source
+        else source.filter { it.type.equals(typeFilter, ignoreCase = true) }
     }
 
     fun exitSearchFieldToResults() {
         keyboardController?.hide()
-        if (filtered.isNotEmpty()) {
+        if (displayedItems.isNotEmpty()) {
             runCatching { firstResultFocus.requestFocus() }
                 .onFailure { runCatching { filterFocus.requestFocus() } }
         } else {
@@ -131,7 +143,11 @@ fun SearchScreen(
         searching = true
         errorMsg = null
         try {
-            results = app.repository.search(trimmed)
+            val found = app.repository.search(trimmed)
+            results = found
+            if (found.isNotEmpty()) {
+                app.settings.addRecentSearch(trimmed)
+            }
         } catch (e: Exception) {
             errorMsg = e.message ?: "Arama hatası"
         } finally {
@@ -213,9 +229,12 @@ fun SearchScreen(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
                     scope.launch {
-                        if (query.trim().length >= 2) {
+                        val trimmed = query.trim()
+                        if (trimmed.length >= 2) {
                             searching = true
-                            results = runCatching { app.repository.search(query.trim()) }.getOrDefault(emptyList())
+                            val found = runCatching { app.repository.search(trimmed) }.getOrDefault(emptyList())
+                            results = found
+                            app.settings.addRecentSearch(trimmed)
                             searching = false
                         }
                         exitSearchFieldToResults()
@@ -295,6 +314,35 @@ fun SearchScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        if (query.trim().length < 2 && recentSearches.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Son Aramalar", color = AtlasColors.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                TvPillButton(
+                    text = "Geçmişi Sil",
+                    icon = Icons.Default.Clear,
+                    primary = false,
+                    onClick = { scope.launch { app.settings.clearRecentSearches() } },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(recentSearches, key = { it }) { item ->
+                    TvChip(
+                        label = item,
+                        selected = false,
+                        icon = Icons.Default.History,
+                        onClick = { query = item }
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+
         if (searching) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = AtlasColors.Accent)
@@ -303,18 +351,24 @@ fun SearchScreen(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(errorMsg.orEmpty(), color = AtlasColors.Error)
             }
-        } else if (query.trim().length < 2) {
+        } else if (displayedItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    "TMDB üzerinden film, dizi veya anime aramak için en az 2 harf yazın.",
+                    if (query.trim().length < 2) "TMDB üzerinden film, dizi veya anime aramak için en az 2 harf yazın."
+                    else "Sonuç bulunamadı.",
                     color = AtlasColors.TextSecondary
                 )
             }
-        } else if (filtered.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Sonuç bulunamadı.", color = AtlasColors.TextSecondary)
-            }
         } else {
+            if (query.trim().length < 2) {
+                Text(
+                    text = "Trend Olanlar",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = if (isTv) 160.dp else 124.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
@@ -322,7 +376,7 @@ fun SearchScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 itemsIndexed(
-                    items = filtered,
+                    items = displayedItems,
                     key = { _, item -> "${item.type}:${item.id}" },
                     contentType = { _, _ -> "media_card" }
                 ) { idx, item ->
