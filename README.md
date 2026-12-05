@@ -14,7 +14,8 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
   - **Local User Profiles**: Create and switch profiles with separate *Continue Watching*, *Favorite Live Channels*, and *Recent Searches*.
 - **Hybrid Server Architecture (Settings)**
   - **On-Device Mode (Default):** Runs the Go media engine directly inside the app via a background Foreground Service (`127.0.0.1:8085`) — zero external server required.
-  - **LAN Sharing (`0.0.0.0:8085`):** Optionally expose your phone's embedded server on your local Wi-Fi so TVs or other players (like Kodi/VLC) can connect.
+  - **LAN Sharing (`0.0.0.0:8085`):** Optionally expose your phone's embedded server on your local Wi-Fi. LAN clients must use the username and generated password shown in Settings; loopback access used by Atlas itself remains available without credentials. Basic Auth over HTTP is not encrypted, so use this only on a trusted network.
+  - **Profile Data:** Per-profile VOD watchlist, viewing history, playback preferences, and EPG reminders. Settings can export/import a JSON backup; LAN credentials, offline-download records, and local subtitle document URIs are intentionally excluded. Restored profiles must reselect any local subtitle files.
   - **External Server Mode:** Point Atlas to a dedicated home server (e.g. `http://debian:8085`, a LAN IP, or a Tailscale address) with automatic LAN/Tailscale server discovery and a built-in connection tester.
   - **Update Checker:** Check for the latest GitHub Release directly from **Settings**.
 - **Movies, Series & Anime Discovery**
@@ -23,13 +24,13 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
   - **Library (`Kitaplık`)**: Filter by type, sort by added order / title / year, quick-remove in edit mode, and manage **Offline Downloads** on phones/tablets.
   - **Google TV "Watch Next"**: Syncs your *Continue Watching* progress directly to the Android TV / Google TV home screen.
 - **Live TV + Native Turkish EPG**
-  - 380+ channels organized by category with **Favorite Channels**, real-time **Now / Next** program progress, and D-pad channel zapping (`▲/▼` or `CH+ / CH-`).
+  - 380+ channels organized by category with **Favorite Channels**, real-time **Now / Next** program progress, a multi-channel EPG schedule view, optional reminders five minutes before upcoming programmes, and D-pad channel zapping (`▲/▼` or `CH+ / CH-`).
   - Automatic Live TV reconnect and source fallback on stream errors.
 - **Media3 ExoPlayer**
   - Hardware-accelerated HLS & MP4/MKV playback, plus offline local playback on phones/tablets.
-  - **Skip Intro (`+85s`)** on series & anime episodes, **Auto-Next Episode** 5-second countdown, **Aspect Ratio / Zoom** (`Sığdır` / `Doldur` / `16:9`), and **Playback Speed** (`0.75x`–`2.0x`).
+  - **Skip Intro (`+85s`)** on series & anime episodes, configurable **Auto-Next Episode** with season-boundary progression, **Aspect Ratio / Zoom** (`Sığdır` / `Doldur` / `16:9`), and profile-saved **Playback Speed** (`0.75x`–`2.0x`) and subtitle language.
   - **Picture-in-Picture (PiP)** support on Android phones and tablets.
-  - In-player **Source / Mirror & Audio Track Switcher** and embedded/external **Turkish / English Subtitle** support.
+  - In-player **Source / Mirror & Audio Track Switcher**, embedded/external **Turkish / English Subtitle** support, and per-profile local `.srt` / `.vtt` subtitle file selection. You can replace or remove a selected local subtitle from the player.
 
 ---
 
@@ -59,7 +60,7 @@ Go to the **[Releases](../../releases)** page and download:
 ### Using On-Device Mode (Recommended for Standalone Use)
 1. Open **Atlas** — **On-Device Mode** is enabled by default.
 2. Wait 1–2 seconds on first launch for the embedded engine to start and load TMDB carousels.
-3. Optional: In **Settings (Ayarlar)**, toggle **Yerel Ağda Paylaş (LAN 0.0.0.0)** if you want other devices on your Wi-Fi to access the server.
+3. Optional: In **Settings (Ayarlar)**, toggle **Yerel Ağda Paylaş (LAN 0.0.0.0)** if you want other devices on your Wi-Fi to access the server. Use the displayed `atlas` username and generated password in Kodi/VLC or other clients. You can rotate the password in Settings; this disconnects clients using the old password. Because LAN sharing uses HTTP Basic Auth without TLS, do not use it on untrusted Wi-Fi.
 
 ### Using an External Server (Home Server / NAS / Tailscale)
 1. Run `anthology-dav` on your server (port `8085`).

@@ -16,6 +16,12 @@ var (
 // StartServer starts the embedded Anthology HTTP/WebDAV engine on the given host and port.
 // dataDir should point to Android's context.filesDir (e.g. /data/user/0/app.atlas.tv/files).
 func StartServer(dataDir string, host string, port int64) error {
+	return StartServerWithAuth(dataDir, host, port, "", "")
+}
+
+// StartServerWithAuth starts the embedded server and requires HTTP Basic Auth
+// for requests arriving over the LAN. Loopback requests remain available to Atlas itself.
+func StartServerWithAuth(dataDir string, host string, port int64, username string, password string) error {
 	mu.Lock()
 	defer mu.Unlock()
 
@@ -34,10 +40,12 @@ func StartServer(dataDir string, host string, port int64) error {
 	}
 
 	inst, err := server.Start(server.Options{
-		Host:      host,
-		Port:      int(port),
-		DataDir:   dataDir,
-		PublicURL: pubURL,
+		Host:           host,
+		Port:           int(port),
+		DataDir:        dataDir,
+		PublicURL:      pubURL,
+		AccessUsername: username,
+		AccessPassword: password,
 	})
 	if err != nil {
 		return err

@@ -353,11 +353,25 @@ fun SearchScreen(
             }
         } else if (displayedItems.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    if (query.trim().length < 2) "TMDB üzerinden film, dizi veya anime aramak için en az 2 harf yazın."
-                    else "Sonuç bulunamadı.",
-                    color = AtlasColors.TextSecondary
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        when {
+                            query.trim().length < 2 -> "TMDB üzerinden film, dizi veya anime aramak için en az 2 harf yazın."
+                            errorMsg != null -> "Arama tamamlanamadı. Bağlantınızı kontrol edip yeniden deneyin."
+                            else -> "“${query.trim()}” için sonuç bulunamadı."
+                        },
+                        color = AtlasColors.TextSecondary
+                    )
+                    if (query.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        TvPillButton(
+                            text = "Aramayı Temizle",
+                            icon = Icons.Default.Clear,
+                            primary = false,
+                            onClick = { query = "" }
+                        )
+                    }
+                }
             }
         } else {
             if (query.trim().length < 2) {

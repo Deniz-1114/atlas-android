@@ -149,7 +149,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val s = AtlasApp.instance.settings.getSettings()
             if (s.serverMode == ServerMode.ON_DEVICE) {
-                AtlasServerService.start(applicationContext, s.bindLan, s.localPort)
+                val credentials = if (s.bindLan) AtlasApp.instance.settings.ensureLanCredentials() else "" to ""
+                AtlasServerService.start(applicationContext, s.bindLan, s.localPort, credentials.first, credentials.second)
             }
         }
 

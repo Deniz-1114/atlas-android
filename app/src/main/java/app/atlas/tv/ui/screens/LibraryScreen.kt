@@ -76,6 +76,8 @@ fun LibraryScreen(
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
     val offlineDownloads by app.settings.offlineDownloadsFlow.collectAsState(initial = emptyList())
+    val watchlist by app.settings.watchlistFlow.collectAsState(initial = emptyList())
+    val watchHistory by app.settings.watchHistoryFlow.collectAsState(initial = emptyList())
 
     var items by remember { mutableStateOf<List<LibraryItem>>(emptyList()) }
     var filter by remember { mutableStateOf("all") }
@@ -91,8 +93,14 @@ fun LibraryScreen(
 
     LaunchedEffect(Unit) { reload() }
 
-    val filtered = remember(items, filter, sortBy) {
-        val base = if (filter == "all") items else items.filter { it.type.equals(filter, ignoreCase = true) }
+    val filtered = remember(items, watchlist, watchHistory, filter, sortBy) {
+        val source = when (filter) {
+            "watchlist" -> watchlist.map { it.toLibraryItem() }
+            "history" -> watchHistory.map { it.toLibraryItem() }
+            else -> items
+        }
+        val base = if (filter in setOf("all", "watchlist", "history")) source
+        else source.filter { it.type.equals(filter, ignoreCase = true) }
         when (sortBy) {
             "title" -> base.sortedBy { it.title.lowercase() }
             "year" -> base.sortedByDescending { it.year.toIntOrNull() ?: 0 }
@@ -143,6 +151,8 @@ fun LibraryScreen(
                 add("movie" to "Filmler")
                 add("series" to "Diziler")
                 add("anime" to "Animeler")
+                add("watchlist" to "İzleme Listem (${watchlist.size})")
+                add("history" to "İzleme Geçmişi (${watchHistory.size})")
                 if (!isTv || offlineDownloads.isNotEmpty()) {
                     add("downloads" to "İndirilenler (${offlineDownloads.size})")
                 }
@@ -220,13 +230,20 @@ fun LibraryScreen(
                     }
                 }
             }
-        } else if (loading) {
+        } else if (loading && filter !in setOf("watchlist", "history")) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = AtlasColors.Accent)
             }
         } else if (filtered.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Kitaplığınız henüz boş. Film, dizi veya anime detayından ekleyebilirsiniz.", color = AtlasColors.TextSecondary)
+                Text(
+                    when (filter) {
+                        "watchlist" -> "İzleme listeniz boş. Detay sayfalarından başlık ekleyebilirsiniz."
+                        "history" -> "İzleme geçmişiniz burada görünecek."
+                        else -> "Kitaplığınız henüz boş. Film, dizi veya anime detayından ekleyebilirsiniz."
+                    },
+                    color = AtlasColors.TextSecondary
+                )
             }
         } else {
             LazyVerticalGrid(
@@ -250,8 +267,12 @@ fun LibraryScreen(
                                 primary = false,
                                 onClick = {
                                     scope.launch {
-                                        if (app.repository.removeFromLibrary(lib.id)) {
-                                            items = items.filterNot { it.id == lib.id }
+                                        when (filter) {
+                                            "watchlist" -> app.settings.removeFromWatchlist(lib.toSummary())
+                                            "history" -> app.settings.removeFromWatchHistory(lib.toSummary())
+                                            else -> if (app.repository.removeFromLibrary(lib.id)) {
+                                                items = items.filterNot { it.id == lib.id }
+                                            }
                                         }
                                     }
                                 },

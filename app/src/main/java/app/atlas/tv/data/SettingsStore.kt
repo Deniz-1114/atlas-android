@@ -1,6 +1,7 @@
 package app.atlas.tv.data
 
 import android.content.Context
+import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
+import java.security.SecureRandom
 import kotlinx.serialization.json.Json
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "atlas_settings")
@@ -25,7 +27,9 @@ data class AtlasSettings(
     val serverMode: ServerMode = ServerMode.ON_DEVICE,
     val externalUrl: String = "http://debian:8085",
     val bindLan: Boolean = false,
-    val localPort: Int = 8085
+    val localPort: Int = 8085,
+    val lanUsername: String = "atlas",
+    val lanPassword: String = ""
 ) {
     val activeBaseUrl: String
         get() = when (serverMode) {
@@ -43,6 +47,8 @@ class SettingsStore(private val context: Context) {
         private val KEY_EXTERNAL_URL = stringPreferencesKey("external_url")
         private val KEY_BIND_LAN = booleanPreferencesKey("bind_lan")
         private val KEY_LOCAL_PORT = intPreferencesKey("local_port")
+        private val KEY_LAN_USERNAME = stringPreferencesKey("lan_username")
+        private val KEY_LAN_PASSWORD = stringPreferencesKey("lan_password")
 
         private val KEY_PROFILES = stringPreferencesKey("user_profiles_json")
         private val KEY_ACTIVE_PROFILE = stringPreferencesKey("active_profile_id")
@@ -52,6 +58,14 @@ class SettingsStore(private val context: Context) {
         private const val BASE_CONTINUE_WATCHING = "continue_watching_json"
         private const val BASE_FAVORITE_LIVE_IDS = "favorite_live_ids_json"
         private const val BASE_RECENT_SEARCHES = "recent_searches_json"
+        private const val BASE_PLAYBACK_SPEED = "playback_speed"
+        private const val BASE_ASPECT_MODE = "playback_aspect_mode"
+        private const val BASE_SUBTITLE_LANGUAGE = "playback_subtitle_language"
+        private const val BASE_LOCAL_SUBTITLE_URI = "playback_local_subtitle_uri"
+        private const val BASE_AUTO_PLAY_NEXT = "playback_auto_next"
+        private const val BASE_WATCHLIST = "vod_watchlist_json"
+        private const val BASE_WATCH_HISTORY = "vod_watch_history_json"
+        private const val BASE_EPG_REMINDERS = "epg_reminders_json"
 
         private fun profileKey(base: String, profileId: String): Preferences.Key<String> =
             if (profileId.isBlank() || profileId == "default") {
@@ -68,7 +82,9 @@ class SettingsStore(private val context: Context) {
             serverMode = mode,
             externalUrl = prefs[KEY_EXTERNAL_URL] ?: "http://debian:8085",
             bindLan = prefs[KEY_BIND_LAN] ?: false,
-            localPort = (prefs[KEY_LOCAL_PORT] ?: 8085).coerceIn(1024, 65535)
+            localPort = (prefs[KEY_LOCAL_PORT] ?: 8085).coerceIn(1024, 65535),
+            lanUsername = prefs[KEY_LAN_USERNAME]?.ifBlank { "atlas" } ?: "atlas",
+            lanPassword = prefs[KEY_LAN_PASSWORD].orEmpty()
         )
     }
 
@@ -97,9 +113,108 @@ class SettingsStore(private val context: Context) {
         decodeStringList(prefs[profileKey(BASE_RECENT_SEARCHES, pid)])
     }
 
+    val watchlistFlow: Flow<List<MediaItemSummary>> = context.dataStore.data.map { prefs ->
+        val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+        decodeMediaList(prefs[profileKey(BASE_WATCHLIST, pid)])
+    }
+
+    val watchHistoryFlow: Flow<List<MediaItemSummary>> = context.dataStore.data.map { prefs ->
+        val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+        decodeMediaList(prefs[profileKey(BASE_WATCH_HISTORY, pid)])
+    }
+
+    val epgRemindersFlow: Flow<List<EPGReminder>> = context.dataStore.data.map { prefs ->
+        val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+        decodeEPGReminders(prefs[profileKey(BASE_EPG_REMINDERS, pid)])
+            .filter { it.startUnix * 1000L > System.currentTimeMillis() }
+            .sortedBy { it.startUnix }
+    }
+
     val offlineDownloadsFlow: Flow<List<OfflineDownloadItem>> = context.dataStore.data.map { prefs ->
         decodeOfflineDownloads(prefs[KEY_OFFLINE_DOWNLOADS])
             .sortedByDescending { it.createdAtMs }
+    }
+
+    val playbackPreferencesFlow: Flow<PlaybackPreferences> = context.dataStore.data.map { prefs ->
+        val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+        playbackPreferencesFrom(prefs, pid)
+    }
+
+    suspend fun exportBackupJson(): String {
+        val prefs = context.dataStore.data.first()
+        val profiles = decodeProfiles(prefs[KEY_PROFILES]).ifEmpty { listOf(UserProfile("default", "Ana Profil")) }
+        val data = profiles.associate { profile ->
+            val id = profile.id
+            id to ProfileBackup(
+                resumePositions = decodeResumeMap(prefs[profileKey(BASE_RESUME_MAP, id)]),
+                continueWatching = decodeContinueWatching(prefs[profileKey(BASE_CONTINUE_WATCHING, id)]),
+                favoriteLiveIds = decodeStringList(prefs[profileKey(BASE_FAVORITE_LIVE_IDS, id)]),
+                recentSearches = decodeStringList(prefs[profileKey(BASE_RECENT_SEARCHES, id)]),
+                playbackPreferences = playbackPreferencesFrom(prefs, id).copy(localSubtitleUri = ""),
+                watchlist = decodeMediaList(prefs[profileKey(BASE_WATCHLIST, id)]),
+                watchHistory = decodeMediaList(prefs[profileKey(BASE_WATCH_HISTORY, id)]),
+                epgReminders = decodeEPGReminders(prefs[profileKey(BASE_EPG_REMINDERS, id)])
+            )
+        }
+        return json.encodeToString(
+            AtlasBackup(
+                exportedAtMs = System.currentTimeMillis(),
+                profiles = profiles,
+                activeProfileId = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default",
+                profileData = data
+            )
+        )
+    }
+
+    suspend fun restoreBackupJson(raw: String) {
+        require(raw.length <= 8_000_000) { "Backup file is too large" }
+        val backup = runCatching { json.decodeFromString<AtlasBackup>(raw) }
+            .getOrElse { throw IllegalArgumentException("Invalid Atlas backup", it) }
+        require(backup.schemaVersion == 1) { "Unsupported backup version" }
+        val validProfiles = backup.profiles
+            .filter { it.id.matches(Regex("[A-Za-z0-9_-]{1,64}")) }
+            .distinctBy { it.id }
+            .take(6)
+            .map { it.copy(name = it.name.trim().take(24).ifBlank { "Profil" }) }
+            .toMutableList()
+        if (validProfiles.none { it.id == "default" }) validProfiles.add(0, UserProfile("default", "Ana Profil"))
+        val activeId = backup.activeProfileId.takeIf { id -> validProfiles.any { it.id == id } } ?: "default"
+        val allowedIds = validProfiles.map { it.id }.toSet()
+        val incoming = backup.profileData.filterKeys { it in allowedIds }
+        val before = context.dataStore.data.first()
+        decodeProfiles(before[KEY_PROFILES]).flatMap { profile ->
+            decodeEPGReminders(before[profileKey(BASE_EPG_REMINDERS, profile.id)])
+        }.forEach { EPGReminderScheduler.cancel(context, it.id) }
+
+        context.dataStore.edit { prefs ->
+            val oldIds = decodeProfiles(prefs[KEY_PROFILES]).map { it.id } + validProfiles.map { it.id }
+            oldIds.distinct().forEach { id ->
+                listOf(
+                    BASE_RESUME_MAP, BASE_CONTINUE_WATCHING, BASE_FAVORITE_LIVE_IDS,
+                    BASE_RECENT_SEARCHES, BASE_PLAYBACK_SPEED, BASE_ASPECT_MODE,
+                    BASE_SUBTITLE_LANGUAGE, BASE_LOCAL_SUBTITLE_URI, BASE_AUTO_PLAY_NEXT, BASE_WATCHLIST, BASE_WATCH_HISTORY,
+                    BASE_EPG_REMINDERS
+                ).forEach { base -> prefs.remove(profileKey(base, id)) }
+            }
+            prefs[KEY_PROFILES] = json.encodeToString(validProfiles)
+            prefs[KEY_ACTIVE_PROFILE] = activeId
+            incoming.forEach { (id, data) ->
+                prefs[profileKey(BASE_RESUME_MAP, id)] = json.encodeToString(data.resumePositions)
+                prefs[profileKey(BASE_CONTINUE_WATCHING, id)] = json.encodeToString(data.continueWatching.take(24))
+                prefs[profileKey(BASE_FAVORITE_LIVE_IDS, id)] = json.encodeToString(data.favoriteLiveIds.distinct().take(500))
+                prefs[profileKey(BASE_RECENT_SEARCHES, id)] = json.encodeToString(data.recentSearches.distinct().take(8))
+                prefs[profileKey(BASE_PLAYBACK_SPEED, id)] = data.playbackPreferences.speed.coerceIn(0.5f, 2.0f).toString()
+                prefs[profileKey(BASE_ASPECT_MODE, id)] = data.playbackPreferences.aspectMode.takeIf { it in setOf("FIT", "FILL", "STRETCH") } ?: "FIT"
+                prefs[profileKey(BASE_SUBTITLE_LANGUAGE, id)] = data.playbackPreferences.subtitleLanguage.takeIf { it in setOf("tr", "en", "off") } ?: "tr"
+                // Persisted document URIs may not be readable on a different device after restore.
+                prefs[profileKey(BASE_LOCAL_SUBTITLE_URI, id)] = ""
+                prefs[profileKey(BASE_AUTO_PLAY_NEXT, id)] = data.playbackPreferences.autoPlayNextEpisode.toString()
+                prefs[profileKey(BASE_WATCHLIST, id)] = json.encodeToString(data.watchlist.take(200))
+                prefs[profileKey(BASE_WATCH_HISTORY, id)] = json.encodeToString(data.watchHistory.take(100))
+                prefs[profileKey(BASE_EPG_REMINDERS, id)] = json.encodeToString(data.epgReminders.take(100))
+            }
+        }
+        incoming.values.flatMap { it.epgReminders }.forEach { EPGReminderScheduler.schedule(context, it) }
     }
 
     suspend fun getSettings(): AtlasSettings = settingsFlow.first()
@@ -119,6 +234,84 @@ class SettingsStore(private val context: Context) {
 
     suspend fun updateLocalPort(port: Int) {
         context.dataStore.edit { it[KEY_LOCAL_PORT] = port.coerceIn(1024, 65535) }
+    }
+
+    suspend fun ensureLanCredentials(): Pair<String, String> {
+        var username = "atlas"
+        var password = ""
+        context.dataStore.edit { prefs ->
+            username = prefs[KEY_LAN_USERNAME]?.ifBlank { "atlas" } ?: "atlas"
+            password = prefs[KEY_LAN_PASSWORD].orEmpty()
+            if (password.isBlank()) {
+                password = generateLanPassword()
+                prefs[KEY_LAN_USERNAME] = username
+                prefs[KEY_LAN_PASSWORD] = password
+            }
+        }
+        return username to password
+    }
+
+    suspend fun rotateLanPassword(): Pair<String, String> {
+        val username = settingsFlow.first().lanUsername.ifBlank { "atlas" }
+        val password = generateLanPassword()
+        context.dataStore.edit { prefs ->
+            prefs[KEY_LAN_USERNAME] = username
+            prefs[KEY_LAN_PASSWORD] = password
+        }
+        return username to password
+    }
+
+    private fun generateLanPassword(): String {
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+        val random = SecureRandom()
+        return buildString(20) { repeat(20) { append(alphabet[random.nextInt(alphabet.length)]) } }
+    }
+
+    suspend fun updatePlaybackSpeed(speed: Float) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_PLAYBACK_SPEED, pid)] = speed.coerceIn(0.5f, 2.0f).toString()
+        }
+    }
+
+    suspend fun updatePlaybackAspectMode(mode: String) {
+        val clean = mode.takeIf { it in setOf("FIT", "FILL", "STRETCH") } ?: "FIT"
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_ASPECT_MODE, pid)] = clean
+        }
+    }
+
+    suspend fun updateSubtitleLanguage(language: String) {
+        val clean = language.takeIf { it in setOf("tr", "en", "off") } ?: "tr"
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_SUBTITLE_LANGUAGE, pid)] = clean
+        }
+    }
+
+    suspend fun updateLocalSubtitleUri(uri: String) {
+        val prefs = context.dataStore.data.first()
+        val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+        val key = profileKey(BASE_LOCAL_SUBTITLE_URI, pid)
+        val previousUri = prefs[key].orEmpty()
+        val cleanUri = uri.take(4_000)
+        context.dataStore.edit { it[key] = cleanUri }
+        if (previousUri.isNotBlank() && previousUri != cleanUri) {
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(
+                    Uri.parse(previousUri),
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+    }
+
+    suspend fun updateAutoPlayNextEpisode(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_AUTO_PLAY_NEXT, pid)] = enabled.toString()
+        }
     }
 
     suspend fun selectProfile(profileId: String) {
@@ -145,6 +338,8 @@ class SettingsStore(private val context: Context) {
 
     suspend fun deleteProfile(profileId: String) {
         if (profileId == "default") return
+        val oldReminders = decodeEPGReminders(context.dataStore.data.first()[profileKey(BASE_EPG_REMINDERS, profileId)])
+        oldReminders.forEach { EPGReminderScheduler.cancel(context, it.id) }
         context.dataStore.edit { prefs ->
             val current = decodeProfiles(prefs[KEY_PROFILES]).ifEmpty {
                 listOf(UserProfile("default", "Ana Profil"))
@@ -157,6 +352,14 @@ class SettingsStore(private val context: Context) {
             prefs.remove(profileKey(BASE_CONTINUE_WATCHING, profileId))
             prefs.remove(profileKey(BASE_FAVORITE_LIVE_IDS, profileId))
             prefs.remove(profileKey(BASE_RECENT_SEARCHES, profileId))
+            prefs.remove(profileKey(BASE_PLAYBACK_SPEED, profileId))
+            prefs.remove(profileKey(BASE_ASPECT_MODE, profileId))
+            prefs.remove(profileKey(BASE_SUBTITLE_LANGUAGE, profileId))
+            prefs.remove(profileKey(BASE_LOCAL_SUBTITLE_URI, profileId))
+            prefs.remove(profileKey(BASE_AUTO_PLAY_NEXT, profileId))
+            prefs.remove(profileKey(BASE_WATCHLIST, profileId))
+            prefs.remove(profileKey(BASE_WATCH_HISTORY, profileId))
+            prefs.remove(profileKey(BASE_EPG_REMINDERS, profileId))
         }
     }
 
@@ -187,6 +390,7 @@ class SettingsStore(private val context: Context) {
         saveResumePosition(key, positionMs, durationMs)
 
         var syncedItem: ContinueWatchingItem? = null
+        var completedItem: MediaItemSummary? = null
         var removedOldKey: String? = null
 
         context.dataStore.edit { prefs ->
@@ -216,12 +420,24 @@ class SettingsStore(private val context: Context) {
                     backdropUrl = args.backdropUrl,
                     positionMs = positionMs,
                     durationMs = durationMs,
-                    updatedAtMs = System.currentTimeMillis()
+                    updatedAtMs = System.currentTimeMillis(),
+                    seasonEpisodeCounts = args.seasonEpisodeCounts
                 )
                 list.add(0, item)
                 syncedItem = item
             } else {
                 removedOldKey = key
+                if (finished) {
+                    completedItem = MediaItemSummary(
+                        id = args.tmdbId,
+                        title = args.title,
+                        originalTitle = args.originalTitle,
+                        year = args.year,
+                        type = args.mediaType,
+                        posterUrl = args.posterUrl,
+                        backdropUrl = args.backdropUrl
+                    )
+                }
             }
             val trimmed = list.sortedByDescending { it.updatedAtMs }.take(24)
             prefs[cwKey] = json.encodeToString(trimmed)
@@ -229,6 +445,7 @@ class SettingsStore(private val context: Context) {
 
         removedOldKey?.let { TvWatchNextHelper.removeWatchNext(context, it) }
         syncedItem?.let { TvWatchNextHelper.syncWatchNext(context, it) }
+        completedItem?.let { markWatched(it) }
     }
 
     suspend fun removeContinueWatching(key: String) {
@@ -262,6 +479,28 @@ class SettingsStore(private val context: Context) {
         }
     }
 
+    suspend fun addEPGReminder(reminder: EPGReminder) {
+        if (reminder.id.isBlank() || reminder.startUnix * 1000L <= System.currentTimeMillis()) return
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            val key = profileKey(BASE_EPG_REMINDERS, pid)
+            val list = decodeEPGReminders(prefs[key]).toMutableList()
+            list.removeAll { it.id == reminder.id }
+            list.add(reminder)
+            prefs[key] = json.encodeToString(list.sortedBy { it.startUnix }.take(100))
+        }
+        EPGReminderScheduler.schedule(context, reminder)
+    }
+
+    suspend fun removeEPGReminder(reminderId: String) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            val key = profileKey(BASE_EPG_REMINDERS, pid)
+            prefs[key] = json.encodeToString(decodeEPGReminders(prefs[key]).filterNot { it.id == reminderId })
+        }
+        EPGReminderScheduler.cancel(context, reminderId)
+    }
+
     suspend fun toggleFavoriteLiveChannel(channelId: String) {
         if (channelId.isBlank()) return
         context.dataStore.edit { prefs ->
@@ -274,6 +513,48 @@ class SettingsStore(private val context: Context) {
                 list.add(0, channelId)
             }
             prefs[fKey] = json.encodeToString(list)
+        }
+    }
+
+    suspend fun toggleWatchlist(item: MediaItemSummary) {
+        if (item.id <= 0 || item.title.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            val key = profileKey(BASE_WATCHLIST, pid)
+            val list = decodeMediaList(prefs[key]).toMutableList()
+            val wasSaved = list.removeAll { it.id == item.id && it.type == item.type }
+            if (!wasSaved) list.add(0, item)
+            prefs[key] = json.encodeToString(list.take(200))
+        }
+    }
+
+    suspend fun removeFromWatchlist(item: MediaItemSummary) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            val key = profileKey(BASE_WATCHLIST, pid)
+            val list = decodeMediaList(prefs[key]).filterNot { it.id == item.id && it.type == item.type }
+            prefs[key] = json.encodeToString(list)
+        }
+    }
+
+    suspend fun markWatched(item: MediaItemSummary) {
+        if (item.id <= 0 || item.title.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            val key = profileKey(BASE_WATCH_HISTORY, pid)
+            val list = decodeMediaList(prefs[key]).toMutableList()
+            list.removeAll { it.id == item.id && it.type == item.type }
+            list.add(0, item)
+            prefs[key] = json.encodeToString(list.take(100))
+        }
+    }
+
+    suspend fun removeFromWatchHistory(item: MediaItemSummary) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            val key = profileKey(BASE_WATCH_HISTORY, pid)
+            val list = decodeMediaList(prefs[key]).filterNot { it.id == item.id && it.type == item.type }
+            prefs[key] = json.encodeToString(list)
         }
     }
 
@@ -313,6 +594,14 @@ class SettingsStore(private val context: Context) {
         }
     }
 
+    private fun playbackPreferencesFrom(prefs: Preferences, profileId: String): PlaybackPreferences = PlaybackPreferences(
+        speed = prefs[profileKey(BASE_PLAYBACK_SPEED, profileId)]?.toFloatOrNull()?.coerceIn(0.5f, 2.0f) ?: 1.0f,
+        aspectMode = prefs[profileKey(BASE_ASPECT_MODE, profileId)]?.takeIf { it in setOf("FIT", "FILL", "STRETCH") } ?: "FIT",
+        subtitleLanguage = prefs[profileKey(BASE_SUBTITLE_LANGUAGE, profileId)]?.takeIf { it in setOf("tr", "en", "off") } ?: "tr",
+        autoPlayNextEpisode = prefs[profileKey(BASE_AUTO_PLAY_NEXT, profileId)]?.toBooleanStrictOrNull() ?: true,
+        localSubtitleUri = prefs[profileKey(BASE_LOCAL_SUBTITLE_URI, profileId)].orEmpty()
+    )
+
     private fun decodeResumeMap(raw: String?): Map<String, Long> {
         if (raw.isNullOrBlank()) return emptyMap()
         return runCatching { json.decodeFromString<Map<String, Long>>(raw) }.getOrDefault(emptyMap())
@@ -331,6 +620,16 @@ class SettingsStore(private val context: Context) {
     private fun decodeProfiles(raw: String?): List<UserProfile> {
         if (raw.isNullOrBlank()) return emptyList()
         return runCatching { json.decodeFromString<List<UserProfile>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun decodeEPGReminders(raw: String?): List<EPGReminder> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<EPGReminder>>(raw) }.getOrDefault(emptyList())
+    }
+
+    private fun decodeMediaList(raw: String?): List<MediaItemSummary> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<MediaItemSummary>>(raw) }.getOrDefault(emptyList())
     }
 
     private fun decodeOfflineDownloads(raw: String?): List<OfflineDownloadItem> {
