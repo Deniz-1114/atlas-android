@@ -188,11 +188,7 @@ fun HomeScreen(
                         letterSpacing = 2.sp
                     )
                 }
-                val modeLabel = if (settings.serverMode == ServerMode.ON_DEVICE) {
-                    "Cihaz İçi :${settings.localPort}"
-                } else {
-                    settings.externalUrl.removePrefix("http://").removePrefix("https://")
-                }
+                val modeLabel = if (settings.serverMode == ServerMode.ON_DEVICE) "Yerel" else "Harici"
                 TvPillButton(
                     text = modeLabel,
                     icon = if (settings.serverMode == ServerMode.ON_DEVICE) Icons.Default.PhoneAndroid else Icons.Default.Cloud,
@@ -207,7 +203,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TvPillButton(
-                    text = activeProfile.name,
+                    text = activeProfile.name.take(14) + (if (activeProfile.name.length > 14) "…" else ""),
                     icon = Icons.Default.Person,
                     primary = false,
                     onClick = { showProfileDialog = true },

@@ -120,6 +120,7 @@ fun SettingsScreen(isTv: Boolean = false) {
     val homeSectionOrder by app.settings.homeSectionOrderFlow.collectAsState(initial = HOME_SECTION_IDS)
     val serverStatus by AtlasServerService.state.collectAsState()
 
+    var settingsCategory by remember { mutableStateOf("profile") }
     var newProfileInput by remember { mutableStateOf("") }
     var parentalPinInput by remember(activeProfileId) { mutableStateOf("") }
     var parentalPinError by remember(activeProfileId) { mutableStateOf<String?>(null) }
@@ -270,319 +271,16 @@ fun SettingsScreen(isTv: Boolean = false) {
             .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 16.dp)
     ) {
         Text("Ayarlar", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(4.dp))
-        Text("Profiller, Sunucu Modu ve Bağlantı Tercihleri", color = AtlasColors.TextSecondary, fontSize = 13.sp)
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text("PROFİL VE OYNATMA", color = AtlasColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // Local User Profiles Card
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = AtlasColors.Surface,
-            border = BorderStroke(1.dp, AtlasColors.CardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Person, contentDescription = null, tint = AtlasColors.Accent)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text("Kullanıcı Profilleri", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("Devam Et, Favori Kanallar ve Son Aramalar profile göre ayrılır.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
-                    }
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    profiles.forEach { prof ->
-                        TvChip(
-                            label = if (prof.id == activeProfileId) "${prof.name} (Aktif)" else prof.name,
-                            selected = prof.id == activeProfileId,
-                            onClick = {
-                                scope.launch {
-                                    if (app.settings.profileSwitchRequiresPin(prof.id)) {
-                                        switchPinTarget = prof
-                                        switchPinInput = ""
-                                        switchPinError = null
-                                    } else {
-                                        app.settings.selectProfile(prof.id)
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text("Profil PIN koruması", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text("Profil değiştirmek için 4–12 haneli PIN iste.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
-                    }
-                    Text(
-                        if (profileProtection.enabled) "Etkin" else "Kapalı",
-                        color = if (profileProtection.enabled) AtlasColors.Success else AtlasColors.TextSecondary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    )
-                }
-                if (!profileProtection.pinConfigured || profileProtection.enabled) {
-                    OutlinedTextField(
-                        value = parentalPinInput,
-                        onValueChange = { input -> parentalPinInput = input.filter(Char::isDigit).take(12); parentalPinError = null },
-                        label = { Text(if (profileProtection.pinConfigured) "Mevcut PIN" else "Yeni PIN (4–12 hane)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = AtlasColors.Accent,
-                            unfocusedBorderColor = AtlasColors.CardBorder,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!profileProtection.pinConfigured) {
-                            TvPillButton(
-                                text = "PIN Koru",
-                                icon = Icons.Default.Lock,
-                                primary = true,
-                                enabled = parentalPinInput.length >= 4,
-                                onClick = {
-                                    scope.launch {
-                                        runCatching { app.settings.setProfileParentalPin(activeProfileId, parentalPinInput) }
-                                            .onSuccess { parentalPinInput = ""; parentalPinError = null }
-                                            .onFailure { parentalPinError = it.message ?: "PIN kaydedilemedi" }
-                                    }
-                                }
-                            )
-                        } else {
-                            TvPillButton(
-                                text = "PIN Korumasını Kaldır",
-                                primary = false,
-                                enabled = parentalPinInput.isNotBlank(),
-                                onClick = {
-                                    scope.launch {
-                                        runCatching { app.settings.clearProfileParentalPin(activeProfileId, parentalPinInput) }
-                                            .onSuccess { parentalPinInput = ""; parentalPinError = null }
-                                            .onFailure { parentalPinError = it.message ?: "PIN doğrulanamadı" }
-                                    }
-                                }
-                            )
-                        }
-                    }
-                }
-                if (parentalPinError != null) Text(parentalPinError.orEmpty(), color = AtlasColors.Sky, fontSize = 11.sp)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text("Yetişkin içeriklerine izin ver", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
-                        Text("Etkinleştirmek veya kapatmak için profil PIN'i gerekir.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
-                    }
-                    Switch(
-                        checked = profileProtection.adultContentAllowed,
-                        enabled = profileProtection.enabled && profileProtection.pinConfigured,
-                        onCheckedChange = { allowed ->
-                            scope.launch {
-                                if (app.settings.verifyProfilePin(activeProfileId, parentalPinInput)) {
-                                    app.settings.updateAdultContentAllowed(allowed)
-                                    parentalPinInput = ""
-                                    parentalPinError = null
-                                } else {
-                                    parentalPinError = "Yetişkin içerik ayarı için doğru PIN'i girin."
-                                }
-                            }
-                        },
-                        colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
-                    )
-                }
-                if (!profileProtection.enabled) Text("Yetişkin içeriği açmak için önce PIN korumasını etkinleştirin.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
-                if (profiles.size < 6) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = newProfileInput,
-                            onValueChange = { newProfileInput = it },
-                            label = { Text("Yeni Profil Adı") },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AtlasColors.Accent,
-                                unfocusedBorderColor = AtlasColors.CardBorder,
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .onPreviewKeyEvent { ev ->
-                                    if (isTv && ev.type == KeyEventType.KeyDown) {
-                                        when (ev.key) {
-                                            Key.DirectionDown, Key.Escape -> {
-                                                keyboardController?.hide()
-                                                focusManager.moveFocus(FocusDirection.Down)
-                                                true
-                                            }
-                                            Key.DirectionUp -> {
-                                                keyboardController?.hide()
-                                                focusManager.moveFocus(FocusDirection.Up)
-                                                true
-                                            }
-                                            else -> false
-                                        }
-                                    } else false
-                                }
-                        )
-                        TvPillButton(
-                            text = "Ekle",
-                            icon = Icons.Default.PersonAdd,
-                            primary = true,
-                            enabled = newProfileInput.trim().isNotEmpty(),
-                            onClick = {
-                                val name = newProfileInput.trim()
-                                if (name.isNotEmpty()) {
-                                    scope.launch {
-                                        app.settings.addProfile(name)
-                                        newProfileInput = ""
-                                        Toast.makeText(context, "Profil oluşturuldu. Geçiş için profil adını seçin.", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-                if (activeProfileId != "default") {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    TvPillButton(
-                        text = "Aktif Profili Sil",
-                        icon = Icons.Default.DeleteOutline,
-                        primary = false,
-                        onClick = { scope.launch { app.settings.deleteProfile(activeProfileId) } }
-                    )
-                }
+        Spacer(modifier = Modifier.height(10.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("profile" to "Profil", "playback" to "Oynatma", "data" to "Veri", "server" to "Sunucu").forEach { (key, label) ->
+                TvChip(label = label, selected = settingsCategory == key, onClick = { settingsCategory = key })
             }
         }
+        Spacer(modifier = Modifier.height(14.dp))
 
-        Text("OYNATMA VE ALTYAZILAR", color = AtlasColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = AtlasColors.Surface,
-            border = BorderStroke(1.dp, AtlasColors.CardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text("Sonraki bölümü otomatik oynat", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
-                    Text("Bölüm bittiğinde geri sayım gösterip sıradaki bölümü başlatır.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
-                }
-                Switch(
-                    checked = playbackPreferences.autoPlayNextEpisode,
-                    onCheckedChange = { enabled -> scope.launch { app.settings.updateAutoPlayNextEpisode(enabled) } },
-                    colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = AtlasColors.Surface,
-            border = BorderStroke(1.dp, AtlasColors.CardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Text("Altyazı Görünümü", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Text("Metin boyutu: ${(playbackPreferences.captionScale * 100).toInt()}%", color = AtlasColors.TextSecondary, fontSize = 12.sp)
-                Slider(
-                    value = playbackPreferences.captionScale,
-                    onValueChange = { value -> scope.launch { app.settings.updateCaptionScale(value) } },
-                    valueRange = 0.75f..1.5f,
-                    steps = 2
-                )
-                Text("Dikey konum", color = AtlasColors.TextSecondary, fontSize = 12.sp)
-                Slider(
-                    value = playbackPreferences.captionBottomPadding,
-                    onValueChange = { value -> scope.launch { app.settings.updateCaptionBottomPadding(value) } },
-                    valueRange = 0.02f..0.25f
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("SHADOW" to "Gölge", "DARK" to "Koyu zemin", "BOX" to "Siyah kutu").forEach { (mode, label) ->
-                        TvChip(
-                            label = label,
-                            selected = playbackPreferences.captionBackground == mode,
-                            onClick = { scope.launch { app.settings.updateCaptionBackground(mode) } }
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = AtlasColors.Surface,
-            border = BorderStroke(1.dp, AtlasColors.CardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Text("Ana Sayfa Bölümleri", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Text("Bölümleri gizleyin veya oklarla sıralarını değiştirin.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
-                val labels = mapOf(
-                    "library" to "Kitaplığım",
-                    "trending" to "Haftanın Trendleri",
-                    "popular_movies" to "Popüler Filmler",
-                    "popular_series" to "Popüler Diziler",
-                    "popular_anime" to "Popüler Animeler",
-                    "top_movies" to "En Yüksek Puanlı Filmler",
-                    "top_series" to "En Yüksek Puanlı Diziler"
-                )
-                HOME_SECTION_IDS.forEach { sectionId ->
-                    val visible = sectionId in homeSectionOrder
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        Switch(
-                            checked = visible,
-                            onCheckedChange = { toggleHomeSection(sectionId, it) },
-                            colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
-                        )
-                        Text(labels[sectionId].orEmpty(), color = Color.White, modifier = Modifier.weight(1f), fontSize = 13.sp)
-                        if (visible) {
-                            val idx = homeSectionOrder.indexOf(sectionId)
-                            if (idx > 0) TvIconButton(Icons.Default.ArrowUpward, "Yukarı taşı", { moveHomeSection(sectionId, -1) }, size = 34.dp, iconSize = 16.dp)
-                            if (idx < homeSectionOrder.lastIndex) TvIconButton(Icons.Default.ArrowDownward, "Aşağı taşı", { moveHomeSection(sectionId, 1) }, size = 34.dp, iconSize = 16.dp)
-                        }
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text("PROFİL VERİLERİ VE YEDEKLEME", color = AtlasColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(6.dp))
-
-        if (epgReminders.isNotEmpty()) {
+        if (settingsCategory == "profile") {
+            // Local User Profiles Card
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = AtlasColors.Surface,
@@ -590,477 +288,785 @@ fun SettingsScreen(isTv: Boolean = false) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Program Hatırlatmaları", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    epgReminders.forEach { reminder ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(reminder.startUnix * 1000L))
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(reminder.programmeTitle, color = Color.White, fontSize = 13.sp, maxLines = 1)
-                                Text("${reminder.channelName} • $time", color = AtlasColors.TextSecondary, fontSize = 11.sp)
-                            }
-                            TvPillButton(
-                                text = "Kaldır",
-                                icon = Icons.Default.DeleteOutline,
-                                primary = false,
-                                onClick = { scope.launch { app.settings.removeEPGReminder(reminder.id) } }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Person, contentDescription = null, tint = AtlasColors.Accent)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text("Kullanıcı Profilleri", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Devam Et, Favori Kanallar ve Son Aramalar profile göre ayrılır.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        profiles.forEach { prof ->
+                            TvChip(
+                                label = if (prof.id == activeProfileId) "${prof.name} (Aktif)" else prof.name,
+                                selected = prof.id == activeProfileId,
+                                onClick = {
+                                    scope.launch {
+                                        if (app.settings.profileSwitchRequiresPin(prof.id)) {
+                                            switchPinTarget = prof
+                                            switchPinInput = ""
+                                            switchPinError = null
+                                        } else {
+                                            app.settings.selectProfile(prof.id)
+                                        }
+                                    }
+                                }
                             )
                         }
                     }
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = AtlasColors.Surface,
-            border = BorderStroke(1.dp, AtlasColors.CardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Text("Profilleri Yedekle", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    "Profil bilgileri, izleme geçmişi, favoriler ve oynatma tercihleri dışa aktarılır. İndirmeler ve LAN parolası yedeğe eklenmez.",
-                    color = AtlasColors.TextSecondary,
-                    fontSize = 11.sp
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TvPillButton(
-                        text = "Yedek Dışa Aktar",
-                        icon = Icons.Default.Save,
-                        primary = true,
-                        onClick = { exportBackupLauncher.launch("atlas-backup.json") }
-                    )
-                    TvPillButton(
-                        text = "Yedekten Geri Yükle",
-                        icon = Icons.Default.Download,
-                        primary = false,
-                        onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text("SUNUCU BAĞLANTISI", color = AtlasColors.Sky, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Spacer(modifier = Modifier.height(6.dp))
-
-        // Option 1: On-Device Server
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = if (onDeviceFocused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
-            border = when {
-                onDeviceFocused -> BorderStroke(2.5.dp, Color.White)
-                settings.serverMode == ServerMode.ON_DEVICE -> BorderStroke(2.dp, AtlasColors.Accent)
-                else -> BorderStroke(1.dp, AtlasColors.CardBorder)
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { onDeviceFocused = it.isFocused }
-                .clip(RoundedCornerShape(14.dp))
-                .clickable {
-                    scope.launch {
-                        app.settings.updateServerMode(ServerMode.ON_DEVICE)
-                        restartLocalServer(settings.bindLan, settings.localPort)
-                    }
-                }
-                .focusable()
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = settings.serverMode == ServerMode.ON_DEVICE,
-                        onClick = {
-                            scope.launch {
-                                app.settings.updateServerMode(ServerMode.ON_DEVICE)
-                                restartLocalServer(settings.bindLan, settings.localPort)
-                            }
-                        },
-                        colors = RadioButtonDefaults.colors(selectedColor = AtlasColors.Accent)
-                    )
-                    Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = AtlasColors.Sky)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Cihaz Üzerinde Çalıştır (On-Device)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("Gömülü Anthology motoru bu cihazda çalışır. Harici PC gerekmez.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
-                    }
-                }
-
-                if (settings.serverMode == ServerMode.ON_DEVICE) {
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Yerel Ağda Paylaş (LAN 0.0.0.0)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text("Diğer cihazların (Kodi / TV) bu telefona bağlanmasına izin ver", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text("Profil PIN koruması", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Profil değiştirmek için 4–12 haneli PIN iste.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                        }
+                        Text(
+                            if (profileProtection.enabled) "Etkin" else "Kapalı",
+                            color = if (profileProtection.enabled) AtlasColors.Success else AtlasColors.TextSecondary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (!profileProtection.pinConfigured || profileProtection.enabled) {
+                        OutlinedTextField(
+                            value = parentalPinInput,
+                            onValueChange = { input -> parentalPinInput = input.filter(Char::isDigit).take(12); parentalPinError = null },
+                            label = { Text(if (profileProtection.pinConfigured) "Mevcut PIN" else "Yeni PIN (4–12 hane)") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = AtlasColors.Accent,
+                                unfocusedBorderColor = AtlasColors.CardBorder,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!profileProtection.pinConfigured) {
+                                TvPillButton(
+                                    text = "PIN Koru",
+                                    icon = Icons.Default.Lock,
+                                    primary = true,
+                                    enabled = parentalPinInput.length >= 4,
+                                    onClick = {
+                                        scope.launch {
+                                            runCatching { app.settings.setProfileParentalPin(activeProfileId, parentalPinInput) }
+                                                .onSuccess { parentalPinInput = ""; parentalPinError = null }
+                                                .onFailure { parentalPinError = it.message ?: "PIN kaydedilemedi" }
+                                        }
+                                    }
+                                )
+                            } else {
+                                TvPillButton(
+                                    text = "PIN Korumasını Kaldır",
+                                    primary = false,
+                                    enabled = parentalPinInput.isNotBlank(),
+                                    onClick = {
+                                        scope.launch {
+                                            runCatching { app.settings.clearProfileParentalPin(activeProfileId, parentalPinInput) }
+                                                .onSuccess { parentalPinInput = ""; parentalPinError = null }
+                                                .onFailure { parentalPinError = it.message ?: "PIN doğrulanamadı" }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    if (parentalPinError != null) Text(parentalPinError.orEmpty(), color = AtlasColors.Sky, fontSize = 11.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text("Yetişkin içeriklerine izin ver", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            Text("Etkinleştirmek veya kapatmak için profil PIN'i gerekir.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
                         }
                         Switch(
-                            checked = settings.bindLan,
-                            onCheckedChange = { checked ->
-                                if (checked && !settings.hasValidLanCredentials) {
-                                    Toast.makeText(context, "Önce geçerli bir LAN kullanıcı adı ve parolası kaydedin", Toast.LENGTH_LONG).show()
-                                } else {
-                                    scope.launch {
-                                        app.settings.updateBindLan(checked)
-                                        restartLocalServer(checked, settings.localPort)
+                            checked = profileProtection.adultContentAllowed,
+                            enabled = profileProtection.enabled && profileProtection.pinConfigured,
+                            onCheckedChange = { allowed ->
+                                scope.launch {
+                                    if (app.settings.verifyProfilePin(activeProfileId, parentalPinInput)) {
+                                        app.settings.updateAdultContentAllowed(allowed)
+                                        parentalPinInput = ""
+                                        parentalPinError = null
+                                    } else {
+                                        parentalPinError = "Yetişkin içerik ayarı için doğru PIN'i girin."
                                     }
                                 }
                             },
                             colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("LAN Erişim Bilgileri", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                    OutlinedTextField(
-                        value = lanUsernameInput,
-                        onValueChange = { lanUsernameInput = it.take(64) },
-                        label = { Text("Kullanıcı adı") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = lanPasswordInput,
-                        onValueChange = { lanPasswordInput = it.take(128) },
-                        label = { Text("Parola (en az 8 karakter)") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    TvPillButton(
-                        text = "LAN bilgilerini kaydet",
-                        icon = Icons.Default.Save,
-                        onClick = {
-                            if (!isValidLanCredentials(lanUsernameInput, lanPasswordInput)) {
-                                Toast.makeText(
-                                    context,
-                                    "Kullanıcı adı 1–64 harf/rakam/nokta/alt çizgi/tire; parola 8–128 karakter olmalı",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            } else {
-                                scope.launch {
-                                    runCatching {
-                                        app.settings.updateLanCredentials(lanUsernameInput, lanPasswordInput)
-                                        restartLocalServer(
-                                            settings.bindLan,
-                                            settings.localPort,
-                                            lanUsernameInput.trim(),
-                                            lanPasswordInput
-                                        )
-                                    }.onSuccess {
-                                        Toast.makeText(context, "LAN erişim bilgileri kaydedildi", Toast.LENGTH_SHORT).show()
-                                    }.onFailure {
-                                        Toast.makeText(context, "LAN bilgileri kaydedilemedi: ${it.message}", Toast.LENGTH_LONG).show()
+                    if (!profileProtection.enabled) Text("Yetişkin içeriği açmak için önce PIN korumasını etkinleştirin.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                    if (profiles.size < 6) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = newProfileInput,
+                                onValueChange = { newProfileInput = it },
+                                label = { Text("Yeni Profil Adı") },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = AtlasColors.Accent,
+                                    unfocusedBorderColor = AtlasColors.CardBorder,
+                                    focusedTextColor = Color.White,
+                                    unfocusedTextColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onPreviewKeyEvent { ev ->
+                                        if (isTv && ev.type == KeyEventType.KeyDown) {
+                                            when (ev.key) {
+                                                Key.DirectionDown, Key.Escape -> {
+                                                    keyboardController?.hide()
+                                                    focusManager.moveFocus(FocusDirection.Down)
+                                                    true
+                                                }
+                                                Key.DirectionUp -> {
+                                                    keyboardController?.hide()
+                                                    focusManager.moveFocus(FocusDirection.Up)
+                                                    true
+                                                }
+                                                else -> false
+                                            }
+                                        } else false
                                     }
-                                }
-                            }
-                        }
-                    )
-                    Text(
-                        if (settings.bindLan) {
-                            "Bu kullanıcı adı ve parola Kodi/VLC gibi istemcilerde kullanılacak. HTTP Basic parola aktarımını şifrelemez; yalnızca güvendiğiniz ağlarda paylaşın."
-                        } else {
-                            "LAN paylaşımını açmadan önce bir kullanıcı adı ve en az 8 karakterli parola kaydedin."
-                        },
-                        color = AtlasColors.TextSecondary,
-                        fontSize = 11.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = if (serverStatus.running) AtlasColors.Success else AtlasColors.AccentGold,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        val statusMsg = when {
-                            serverStatus.running && settings.bindLan && serverStatus.lanUrl.isNotBlank() ->
-                                "Çalışıyor • ${serverStatus.baseUrl} (LAN: ${serverStatus.lanUrl})"
-                            serverStatus.running -> "Çalışıyor • ${serverStatus.baseUrl}"
-                            serverStatus.error != null -> "Hata: ${serverStatus.error}"
-                            else -> "Başlatılıyor..."
-                        }
-                        Text(statusMsg, color = AtlasColors.Sky, fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Option 2: External Server
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = if (externalFocused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
-            border = when {
-                externalFocused -> BorderStroke(2.5.dp, Color.White)
-                settings.serverMode == ServerMode.EXTERNAL -> BorderStroke(2.dp, AtlasColors.Accent)
-                else -> BorderStroke(1.dp, AtlasColors.CardBorder)
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .onFocusChanged { externalFocused = it.isFocused }
-                .clip(RoundedCornerShape(14.dp))
-                .clickable { selectExternalServerMode() }
-                .focusable()
-        ) {
-            Column(modifier = Modifier.padding(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = settings.serverMode == ServerMode.EXTERNAL,
-                        onClick = { selectExternalServerMode() },
-                        colors = RadioButtonDefaults.colors(selectedColor = AtlasColors.Accent)
-                    )
-                    Icon(Icons.Default.Cloud, contentDescription = null, tint = AtlasColors.AccentGold)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Harici Sunucuya Bağlan", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text("Debian ev sunucusu veya Tailscale üzerinden uzak Anthology sunucusu.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = externalInput,
-                    onValueChange = { externalInput = it },
-                    label = { Text("Sunucu Adresi") },
-                    placeholder = { Text("http://debian:8085") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = {
-                        keyboardController?.hide()
-                        focusManager.moveFocus(FocusDirection.Down)
-                    }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = AtlasColors.Accent,
-                        unfocusedBorderColor = AtlasColors.CardBorder,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onPreviewKeyEvent { ev ->
-                            if (isTv && ev.type == KeyEventType.KeyDown) {
-                                when (ev.key) {
-                                    Key.DirectionDown, Key.Escape -> {
-                                        keyboardController?.hide()
-                                        focusManager.moveFocus(FocusDirection.Down)
-                                        true
-                                    }
-                                    Key.DirectionUp -> {
-                                        keyboardController?.hide()
-                                        focusManager.moveFocus(FocusDirection.Up)
-                                        true
-                                    }
-                                    else -> false
-                                }
-                            } else false
-                        }
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        "http://debian:8085",
-                        "http://192.168.0.237:8085",
-                        "http://100.87.104.11:8085"
-                    ).forEach { preset ->
-                        TvChip(
-                            label = preset.removePrefix("http://"),
-                            selected = externalInput.trim().equals(preset, ignoreCase = true),
-                            onClick = { externalInput = preset }
-                        )
-                    }
-                }
-
-                if (discoveringServers) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
-                            color = AtlasColors.Accent
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Yerel ağ (LAN) ve Tailscale taranıyor...", color = AtlasColors.Sky, fontSize = 12.sp)
-                    }
-                }
-
-                if (discoveredServers.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text("Bulunan Sunucular", color = AtlasColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        discoveredServers.forEach { srv ->
-                            val shortUrl = srv.url.removePrefix("http://").removePrefix("https://")
-                            TvChip(
-                                label = "$shortUrl (${srv.health.liveChannelsCount} Kanal)",
-                                selected = externalInput.trim().equals(srv.url, ignoreCase = true),
+                            )
+                            TvPillButton(
+                                text = "Ekle",
+                                icon = Icons.Default.PersonAdd,
+                                primary = true,
+                                enabled = newProfileInput.trim().isNotEmpty(),
                                 onClick = {
-                                    externalInput = srv.url
-                                    healthInfo = srv.health
-                                    scope.launch {
-                                        app.settings.updateExternalUrl(srv.url)
-                                        app.settings.updateServerMode(ServerMode.EXTERNAL)
-                                        AtlasServerService.stop(context)
-                                        testResult = "Seçildi: ${srv.url} • ${srv.health.providerCount} Sağlayıcı • ${srv.health.liveChannelsCount} Canlı Kanal"
+                                    val name = newProfileInput.trim()
+                                    if (name.isNotEmpty()) {
+                                        scope.launch {
+                                            app.settings.addProfile(name)
+                                            newProfileInput = ""
+                                            Toast.makeText(context, "Profil oluşturuldu. Geçiş için profil adını seçin.", Toast.LENGTH_SHORT).show()
+                                        }
                                     }
                                 }
                             )
                         }
                     }
+                    if (activeProfileId != "default") {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        TvPillButton(
+                            text = "Aktif Profili Sil",
+                            icon = Icons.Default.DeleteOutline,
+                            primary = false,
+                            onClick = { scope.launch { app.settings.deleteProfile(activeProfileId) } }
+                        )
+                    }
                 }
+            }
 
-                Spacer(modifier = Modifier.height(12.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+        }
+
+        if (settingsCategory == "playback") {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = AtlasColors.Surface,
+                border = BorderStroke(1.dp, AtlasColors.CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    TvPillButton(
-                        text = "Kaydet ve Kullan",
-                        icon = Icons.Default.Save,
-                        primary = true,
-                        onClick = {
-                            scope.launch {
-                                app.settings.updateExternalUrl(externalInput)
-                                app.settings.updateServerMode(ServerMode.EXTERNAL)
-                                AtlasServerService.stop(context)
-                                testResult = "Harici sunucu kaydedildi."
-                            }
-                        }
-                    )
-                    TvPillButton(
-                        text = if (discoveringServers) "Aranıyor..." else "Otomatik Ara",
-                        icon = Icons.Default.Search,
-                        primary = false,
-                        enabled = !discoveringServers,
-                        onClick = { scope.launch { runAutoServerDiscovery(autoSelect = true) } }
-                    )
-                    TvPillButton(
-                        text = if (testing) "Test Ediliyor..." else "Bağlantıyı Test Et",
-                        icon = Icons.Default.NetworkCheck,
-                        primary = false,
-                        enabled = !testing,
-                        onClick = {
-                            scope.launch {
-                                testing = true
-                                testResult = null
-                                try {
-                                    val h = app.repository.checkHealth(externalInput.trim())
-                                    healthInfo = h
-                                    testResult = "Bağlantı Başarılı • ${h.providerCount} Sağlayıcı • ${h.liveChannelsCount} Canlı Kanal"
-                                } catch (e: Exception) {
-                                    testResult = "Bağlantı Hatası: ${e.message}"
-                                } finally {
-                                    testing = false
-                                }
-                            }
-                        }
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text("Sonraki bölümü otomatik oynat", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                        Text("Bölüm bittiğinde geri sayım gösterip sıradaki bölümü başlatır.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = playbackPreferences.autoPlayNextEpisode,
+                        onCheckedChange = { enabled -> scope.launch { app.settings.updateAutoPlayNextEpisode(enabled) } },
+                        colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
                     )
                 }
             }
-        }
 
-        if (testResult != null) {
             Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = testResult.orEmpty(),
-                color = if (healthInfo != null && testResult?.startsWith("Bağlantı Başarılı") == true) AtlasColors.Success else AtlasColors.Sky,
-                fontSize = 13.sp
-            )
-        }
 
-        Spacer(modifier = Modifier.height(20.dp))
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            TvPillButton(
-                text = "İzleme Geçmişini Sıfırla",
-                icon = Icons.Default.DeleteOutline,
-                primary = false,
-                onClick = {
-                    scope.launch {
-                        app.settings.clearResumePositions()
-                        testResult = "Kaldığı yerden devam etme geçmişi temizlendi."
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = AtlasColors.Surface,
+                border = BorderStroke(1.dp, AtlasColors.CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text("Altyazı Görünümü", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Metin boyutu: ${(playbackPreferences.captionScale * 100).toInt()}%", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                    Slider(
+                        value = playbackPreferences.captionScale,
+                        onValueChange = { value -> scope.launch { app.settings.updateCaptionScale(value) } },
+                        valueRange = 0.75f..1.5f,
+                        steps = 2
+                    )
+                    Text("Dikey konum", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                    Slider(
+                        value = playbackPreferences.captionBottomPadding,
+                        onValueChange = { value -> scope.launch { app.settings.updateCaptionBottomPadding(value) } },
+                        valueRange = 0.02f..0.25f
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("SHADOW" to "Gölge", "DARK" to "Koyu zemin", "BOX" to "Siyah kutu").forEach { (mode, label) ->
+                            TvChip(
+                                label = label,
+                                selected = playbackPreferences.captionBackground == mode,
+                                onClick = { scope.launch { app.settings.updateCaptionBackground(mode) } }
+                            )
+                        }
                     }
                 }
-            )
-            TvPillButton(
-                text = if (checkingUpdate) "Kontrol Ediliyor..." else "Güncellemeleri Kontrol Et",
-                icon = Icons.Default.SystemUpdate,
-                primary = false,
-                enabled = !checkingUpdate,
-                onClick = {
-                    scope.launch {
-                        checkingUpdate = true
-                        updateMessage = null
-                        val rel = runCatching { app.repository.checkLatestRelease() }.getOrNull()
-                        latestRelease = rel
-                        if (rel == null) {
-                            updateAvailable = false
-                            updateMessage = "GitHub sürüm bilgisi alınamadı."
-                        } else {
-                            val currentVer = BuildConfig.VERSION_NAME.substringBefore("-")
-                            val newer = isNewerSemver(rel.versionName, currentVer)
-                            updateAvailable = newer
-                            updateMessage = if (newer) {
-                                "Yeni sürüm bulundu: ${rel.tagName} (Mevcut: v$currentVer)"
-                            } else {
-                                "Güncelsiniz • Mevcut: v$currentVer (Son sürüm: ${rel.tagName})"
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = AtlasColors.Surface,
+                border = BorderStroke(1.dp, AtlasColors.CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text("Ana Sayfa Bölümleri", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Bölümleri gizleyin veya oklarla sıralarını değiştirin.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                    val labels = mapOf(
+                        "library" to "Kitaplığım",
+                        "trending" to "Haftanın Trendleri",
+                        "popular_movies" to "Popüler Filmler",
+                        "popular_series" to "Popüler Diziler",
+                        "popular_anime" to "Popüler Animeler",
+                        "top_movies" to "En Yüksek Puanlı Filmler",
+                        "top_series" to "En Yüksek Puanlı Diziler"
+                    )
+                    HOME_SECTION_IDS.forEach { sectionId ->
+                        val visible = sectionId in homeSectionOrder
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Switch(
+                                checked = visible,
+                                onCheckedChange = { toggleHomeSection(sectionId, it) },
+                                colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
+                            )
+                            Text(labels[sectionId].orEmpty(), color = Color.White, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                            if (visible) {
+                                val idx = homeSectionOrder.indexOf(sectionId)
+                                if (idx > 0) TvIconButton(Icons.Default.ArrowUpward, "Yukarı taşı", { moveHomeSection(sectionId, -1) }, size = 34.dp, iconSize = 16.dp)
+                                if (idx < homeSectionOrder.lastIndex) TvIconButton(Icons.Default.ArrowDownward, "Aşağı taşı", { moveHomeSection(sectionId, 1) }, size = 34.dp, iconSize = 16.dp)
                             }
                         }
-                        checkingUpdate = false
                     }
                 }
-            )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
         }
 
-        if (updateMessage != null) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = updateMessage.orEmpty(),
-                color = if (updateAvailable) AtlasColors.Accent else AtlasColors.Sky,
-                fontSize = 13.sp,
-                fontWeight = if (updateAvailable) FontWeight.SemiBold else FontWeight.Normal
-            )
-            if (updateAvailable && latestRelease != null) {
-                Spacer(modifier = Modifier.height(8.dp))
+        if (settingsCategory == "data") {
+            if (epgReminders.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = AtlasColors.Surface,
+                    border = BorderStroke(1.dp, AtlasColors.CardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text("Program Hatırlatmaları", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        epgReminders.forEach { reminder ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(reminder.startUnix * 1000L))
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(reminder.programmeTitle, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                                    Text("${reminder.channelName} • $time", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                                }
+                                TvPillButton(
+                                    text = "Kaldır",
+                                    icon = Icons.Default.DeleteOutline,
+                                    primary = false,
+                                    onClick = { scope.launch { app.settings.removeEPGReminder(reminder.id) } }
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = AtlasColors.Surface,
+                border = BorderStroke(1.dp, AtlasColors.CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text("Profilleri Yedekle", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "Profil bilgileri, izleme geçmişi, favoriler ve oynatma tercihleri dışa aktarılır. İndirmeler ve LAN parolası yedeğe eklenmez.",
+                        color = AtlasColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TvPillButton(
+                            text = "Yedek Dışa Aktar",
+                            icon = Icons.Default.Save,
+                            primary = true,
+                            onClick = { exportBackupLauncher.launch("atlas-backup.json") }
+                        )
+                        TvPillButton(
+                            text = "Yedekten Geri Yükle",
+                            icon = Icons.Default.Download,
+                            primary = false,
+                            onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+        }
+
+        if (settingsCategory == "server") {
+            // Option 1: On-Device Server
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (onDeviceFocused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
+                border = when {
+                    onDeviceFocused -> BorderStroke(2.5.dp, Color.White)
+                    settings.serverMode == ServerMode.ON_DEVICE -> BorderStroke(2.dp, AtlasColors.Accent)
+                    else -> BorderStroke(1.dp, AtlasColors.CardBorder)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onDeviceFocused = it.isFocused }
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable {
+                        scope.launch {
+                            app.settings.updateServerMode(ServerMode.ON_DEVICE)
+                            restartLocalServer(settings.bindLan, settings.localPort)
+                        }
+                    }
+                    .focusable()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = settings.serverMode == ServerMode.ON_DEVICE,
+                            onClick = {
+                                scope.launch {
+                                    app.settings.updateServerMode(ServerMode.ON_DEVICE)
+                                    restartLocalServer(settings.bindLan, settings.localPort)
+                                }
+                            },
+                            colors = RadioButtonDefaults.colors(selectedColor = AtlasColors.Accent)
+                        )
+                        Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = AtlasColors.Sky)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Cihaz Üzerinde Çalıştır (On-Device)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Gömülü Anthology motoru bu cihazda çalışır. Harici PC gerekmez.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                        }
+                    }
+
+                    if (settings.serverMode == ServerMode.ON_DEVICE) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Yerel Ağda Paylaş (LAN 0.0.0.0)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text("Diğer cihazların (Kodi / TV) bu telefona bağlanmasına izin ver", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                            }
+                            Switch(
+                                checked = settings.bindLan,
+                                onCheckedChange = { checked ->
+                                    if (checked && !settings.hasValidLanCredentials) {
+                                        Toast.makeText(context, "Önce geçerli bir LAN kullanıcı adı ve parolası kaydedin", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        scope.launch {
+                                            app.settings.updateBindLan(checked)
+                                            restartLocalServer(checked, settings.localPort)
+                                        }
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text("LAN Erişim Bilgileri", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        OutlinedTextField(
+                            value = lanUsernameInput,
+                            onValueChange = { lanUsernameInput = it.take(64) },
+                            label = { Text("Kullanıcı adı") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = lanPasswordInput,
+                            onValueChange = { lanPasswordInput = it.take(128) },
+                            label = { Text("Parola (en az 8 karakter)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TvPillButton(
+                            text = "LAN bilgilerini kaydet",
+                            icon = Icons.Default.Save,
+                            onClick = {
+                                if (!isValidLanCredentials(lanUsernameInput, lanPasswordInput)) {
+                                    Toast.makeText(
+                                        context,
+                                        "Kullanıcı adı 1–64 harf/rakam/nokta/alt çizgi/tire; parola 8–128 karakter olmalı",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    scope.launch {
+                                        runCatching {
+                                            app.settings.updateLanCredentials(lanUsernameInput, lanPasswordInput)
+                                            restartLocalServer(
+                                                settings.bindLan,
+                                                settings.localPort,
+                                                lanUsernameInput.trim(),
+                                                lanPasswordInput
+                                            )
+                                        }.onSuccess {
+                                            Toast.makeText(context, "LAN erişim bilgileri kaydedildi", Toast.LENGTH_SHORT).show()
+                                        }.onFailure {
+                                            Toast.makeText(context, "LAN bilgileri kaydedilemedi: ${it.message}", Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                }
+                            }
+                        )
+                        Text(
+                            if (settings.bindLan) {
+                                "Bu kullanıcı adı ve parola Kodi/VLC gibi istemcilerde kullanılacak. HTTP Basic parola aktarımını şifrelemez; yalnızca güvendiğiniz ağlarda paylaşın."
+                            } else {
+                                "LAN paylaşımını açmadan önce bir kullanıcı adı ve en az 8 karakterli parola kaydedin."
+                            },
+                            color = AtlasColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = if (serverStatus.running) AtlasColors.Success else AtlasColors.AccentGold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            val statusMsg = when {
+                                serverStatus.running && settings.bindLan && serverStatus.lanUrl.isNotBlank() ->
+                                    "Çalışıyor • ${serverStatus.baseUrl} (LAN: ${serverStatus.lanUrl})"
+                                serverStatus.running -> "Çalışıyor • ${serverStatus.baseUrl}"
+                                serverStatus.error != null -> "Hata: ${serverStatus.error}"
+                                else -> "Başlatılıyor..."
+                            }
+                            Text(statusMsg, color = AtlasColors.Sky, fontSize = 12.sp)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Option 2: External Server
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (externalFocused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
+                border = when {
+                    externalFocused -> BorderStroke(2.5.dp, Color.White)
+                    settings.serverMode == ServerMode.EXTERNAL -> BorderStroke(2.dp, AtlasColors.Accent)
+                    else -> BorderStroke(1.dp, AtlasColors.CardBorder)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { externalFocused = it.isFocused }
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { selectExternalServerMode() }
+                    .focusable()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(
+                            selected = settings.serverMode == ServerMode.EXTERNAL,
+                            onClick = { selectExternalServerMode() },
+                            colors = RadioButtonDefaults.colors(selectedColor = AtlasColors.Accent)
+                        )
+                        Icon(Icons.Default.Cloud, contentDescription = null, tint = AtlasColors.AccentGold)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Harici Sunucuya Bağlan", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Debian ev sunucusu veya Tailscale üzerinden uzak Anthology sunucusu.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = externalInput,
+                        onValueChange = { externalInput = it },
+                        label = { Text("Sunucu Adresi") },
+                        placeholder = { Text("http://debian:8085") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            keyboardController?.hide()
+                            focusManager.moveFocus(FocusDirection.Down)
+                        }),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AtlasColors.Accent,
+                            unfocusedBorderColor = AtlasColors.CardBorder,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onPreviewKeyEvent { ev ->
+                                if (isTv && ev.type == KeyEventType.KeyDown) {
+                                    when (ev.key) {
+                                        Key.DirectionDown, Key.Escape -> {
+                                            keyboardController?.hide()
+                                            focusManager.moveFocus(FocusDirection.Down)
+                                            true
+                                        }
+                                        Key.DirectionUp -> {
+                                            keyboardController?.hide()
+                                            focusManager.moveFocus(FocusDirection.Up)
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                } else false
+                            }
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "http://debian:8085",
+                            "http://192.168.0.237:8085",
+                            "http://100.87.104.11:8085"
+                        ).forEach { preset ->
+                            TvChip(
+                                label = preset.removePrefix("http://"),
+                                selected = externalInput.trim().equals(preset, ignoreCase = true),
+                                onClick = { externalInput = preset }
+                            )
+                        }
+                    }
+
+                    if (discoveringServers) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = AtlasColors.Accent
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Yerel ağ (LAN) ve Tailscale taranıyor...", color = AtlasColors.Sky, fontSize = 12.sp)
+                        }
+                    }
+
+                    if (discoveredServers.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text("Bulunan Sunucular", color = AtlasColors.Accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            discoveredServers.forEach { srv ->
+                                val shortUrl = srv.url.removePrefix("http://").removePrefix("https://")
+                                TvChip(
+                                    label = "$shortUrl (${srv.health.liveChannelsCount} Kanal)",
+                                    selected = externalInput.trim().equals(srv.url, ignoreCase = true),
+                                    onClick = {
+                                        externalInput = srv.url
+                                        healthInfo = srv.health
+                                        scope.launch {
+                                            app.settings.updateExternalUrl(srv.url)
+                                            app.settings.updateServerMode(ServerMode.EXTERNAL)
+                                            AtlasServerService.stop(context)
+                                            testResult = "Seçildi: ${srv.url} • ${srv.health.providerCount} Sağlayıcı • ${srv.health.liveChannelsCount} Canlı Kanal"
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TvPillButton(
+                            text = "Kaydet ve Kullan",
+                            icon = Icons.Default.Save,
+                            primary = true,
+                            onClick = {
+                                scope.launch {
+                                    app.settings.updateExternalUrl(externalInput)
+                                    app.settings.updateServerMode(ServerMode.EXTERNAL)
+                                    AtlasServerService.stop(context)
+                                    testResult = "Harici sunucu kaydedildi."
+                                }
+                            }
+                        )
+                        TvPillButton(
+                            text = if (discoveringServers) "Aranıyor..." else "Otomatik Ara",
+                            icon = Icons.Default.Search,
+                            primary = false,
+                            enabled = !discoveringServers,
+                            onClick = { scope.launch { runAutoServerDiscovery(autoSelect = true) } }
+                        )
+                        TvPillButton(
+                            text = if (testing) "Test Ediliyor..." else "Bağlantıyı Test Et",
+                            icon = Icons.Default.NetworkCheck,
+                            primary = false,
+                            enabled = !testing,
+                            onClick = {
+                                scope.launch {
+                                    testing = true
+                                    testResult = null
+                                    try {
+                                        val h = app.repository.checkHealth(externalInput.trim())
+                                        healthInfo = h
+                                        testResult = "Bağlantı Başarılı • ${h.providerCount} Sağlayıcı • ${h.liveChannelsCount} Canlı Kanal"
+                                    } catch (e: Exception) {
+                                        testResult = "Bağlantı Hatası: ${e.message}"
+                                    } finally {
+                                        testing = false
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            if (testResult != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = testResult.orEmpty(),
+                    color = if (healthInfo != null && testResult?.startsWith("Bağlantı Başarılı") == true) AtlasColors.Success else AtlasColors.Sky,
+                    fontSize = 13.sp
+                )
+            }
+
+        }
+
+        if (settingsCategory == "data") {
+            Spacer(modifier = Modifier.height(12.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 TvPillButton(
-                    text = "${latestRelease!!.tagName} APK İndir",
-                    icon = Icons.Default.Download,
-                    primary = true,
+                    text = "İzleme Geçmişini Sıfırla",
+                    icon = Icons.Default.DeleteOutline,
+                    primary = false,
                     onClick = {
-                        val url = latestRelease!!.apkDownloadUrl
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        }.onFailure {
-                            Toast.makeText(context, "Tarayıcı açılamadı", Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            app.settings.clearResumePositions()
+                            testResult = "Kaldığı yerden devam etme geçmişi temizlendi."
                         }
                     }
                 )
+                TvPillButton(
+                    text = if (checkingUpdate) "Kontrol Ediliyor..." else "Güncellemeleri Kontrol Et",
+                    icon = Icons.Default.SystemUpdate,
+                    primary = false,
+                    enabled = !checkingUpdate,
+                    onClick = {
+                        scope.launch {
+                            checkingUpdate = true
+                            updateMessage = null
+                            val rel = runCatching { app.repository.checkLatestRelease() }.getOrNull()
+                            latestRelease = rel
+                            if (rel == null) {
+                                updateAvailable = false
+                                updateMessage = "GitHub sürüm bilgisi alınamadı."
+                            } else {
+                                val currentVer = BuildConfig.VERSION_NAME.substringBefore("-")
+                                val newer = isNewerSemver(rel.versionName, currentVer)
+                                updateAvailable = newer
+                                updateMessage = if (newer) {
+                                    "Yeni sürüm bulundu: ${rel.tagName} (Mevcut: v$currentVer)"
+                                } else {
+                                    "Güncelsiniz • Mevcut: v$currentVer (Son sürüm: ${rel.tagName})"
+                                }
+                            }
+                            checkingUpdate = false
+                        }
+                    }
+                )
+            }
+
+            if (updateMessage != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = updateMessage.orEmpty(),
+                    color = if (updateAvailable) AtlasColors.Accent else AtlasColors.Sky,
+                    fontSize = 13.sp,
+                    fontWeight = if (updateAvailable) FontWeight.SemiBold else FontWeight.Normal
+                )
+                if (updateAvailable && latestRelease != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TvPillButton(
+                        text = "${latestRelease!!.tagName} APK İndir",
+                        icon = Icons.Default.Download,
+                        primary = true,
+                        onClick = {
+                            val url = latestRelease!!.apkDownloadUrl
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }.onFailure {
+                                Toast.makeText(context, "Tarayıcı açılamadı", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                }
             }
         }
 
