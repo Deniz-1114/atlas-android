@@ -29,6 +29,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -86,6 +90,10 @@ fun TvPillButton(
             .onFocusChanged { focused = it.isFocused }
             .clickable(enabled = enabled, onClick = onClick)
             .focusable(enabled = enabled)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = text
+            }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -160,6 +168,10 @@ fun TvChip(
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .focusable()
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = label
+            }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -219,6 +231,10 @@ fun TvIconButton(
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .focusable()
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                this.contentDescription = contentDescription
+            }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

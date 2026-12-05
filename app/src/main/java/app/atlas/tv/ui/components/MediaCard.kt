@@ -46,6 +46,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +85,12 @@ fun MediaCard(
             .size(340, 510)
             .build()
     }
+    val accessibleLabel = buildString {
+        append(item.title)
+        if (item.year.isNotBlank()) append(", ${item.year}")
+        append(", ${mediaTypeLabel(item.type)}")
+        if (item.rating > 0.1) append(", puan ${String.format("%.1f", item.rating)}")
+    }
 
     Column(
         modifier = modifier
@@ -92,6 +102,10 @@ fun MediaCard(
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onClick)
             .focusable()
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = accessibleLabel
+            }
             .padding(4.dp)
     ) {
         Surface(
@@ -396,7 +410,7 @@ fun HeroBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (isTv) 370.dp else 280.dp)
+            .height(if (isTv) 310.dp else 240.dp)
             .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(AtlasColors.Surface)

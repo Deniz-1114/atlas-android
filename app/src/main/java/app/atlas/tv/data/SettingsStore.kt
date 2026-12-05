@@ -15,8 +15,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.UUID
+import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+import android.util.Base64
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "atlas_settings")
+
+val HOME_SECTION_IDS = listOf("library", "trending", "popular_movies", "popular_series", "popular_anime", "top_movies", "top_series")
 
 fun isValidLanCredentials(username: String, password: String): Boolean =
     username.trim().matches(Regex("[A-Za-z0-9._-]{1,64}")) &&
@@ -54,6 +60,7 @@ class SettingsStore(private val context: Context) {
         private val KEY_EXTERNAL_URL = stringPreferencesKey("external_url")
         private val KEY_BIND_LAN = booleanPreferencesKey("bind_lan")
         private val KEY_LOCAL_PORT = intPreferencesKey("local_port")
+        private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order")
         private val KEY_LAN_USERNAME = stringPreferencesKey("lan_username")
         private val KEY_LAN_PASSWORD = stringPreferencesKey("lan_password")
 
@@ -70,10 +77,17 @@ class SettingsStore(private val context: Context) {
         private const val BASE_SUBTITLE_LANGUAGE = "playback_subtitle_language"
         private const val BASE_LOCAL_SUBTITLE_URI = "playback_local_subtitle_uri"
         private const val BASE_AUTO_PLAY_NEXT = "playback_auto_next"
+        private const val BASE_CAPTION_SCALE = "playback_caption_scale"
+        private const val BASE_CAPTION_BACKGROUND = "playback_caption_background"
+        private const val BASE_CAPTION_BOTTOM_PADDING = "playback_caption_bottom_padding"
         private const val BASE_WATCHLIST = "vod_watchlist_json"
         private const val BASE_WATCH_HISTORY = "vod_watch_history_json"
         private const val BASE_EPG_REMINDERS = "epg_reminders_json"
         private const val BASE_COLLECTIONS = "vod_collections_json"
+        private const val BASE_PARENTAL_ENABLED = "profile_parental_enabled"
+        private const val BASE_PARENTAL_PIN = "profile_parental_pin_hash"
+        private const val BASE_ADULT_CONTENT_ALLOWED = "profile_adult_content_allowed"
+        private const val BASE_SOURCE_RELIABILITY = "source_reliability_json"
 
         private fun profileKey(base: String, profileId: String): Preferences.Key<String> =
             if (profileId.isBlank() || profileId == "default") {
@@ -96,6 +110,12 @@ class SettingsStore(private val context: Context) {
         )
     }
 
+    val homeSectionOrderFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[KEY_HOME_SECTION_ORDER]
+        if (raw == null) HOME_SECTION_IDS
+        else decodeStringList(raw).filter { it in HOME_SECTION_IDS }.distinct()
+    }
+
     val profilesFlow: Flow<List<UserProfile>> = context.dataStore.data.map { prefs ->
         val decoded = decodeProfiles(prefs[KEY_PROFILES])
         if (decoded.isEmpty()) listOf(UserProfile("default", "Ana Profil")) else decoded
@@ -103,6 +123,20 @@ class SettingsStore(private val context: Context) {
 
     val activeProfileIdFlow: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+    }
+
+    val sourceReliabilityFlow: Flow<Map<String, SourceReliability>> = context.dataStore.data.map { prefs ->
+        val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+        decodeSourceReliability(prefs[profileKey(BASE_SOURCE_RELIABILITY, pid)])
+    }
+
+    val activeProfileProtectionFlow: Flow<ProfileProtection> = context.dataStore.data.map { prefs ->
+        val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+        ProfileProtection(
+            enabled = prefs[profileKey(BASE_PARENTAL_ENABLED, pid)]?.toBooleanStrictOrNull() ?: false,
+            pinConfigured = !prefs[profileKey(BASE_PARENTAL_PIN, pid)].isNullOrBlank(),
+            adultContentAllowed = prefs[profileKey(BASE_ADULT_CONTENT_ALLOWED, pid)]?.toBooleanStrictOrNull() ?: false
+        )
     }
 
     val continueWatchingFlow: Flow<List<ContinueWatchingItem>> = context.dataStore.data.map { prefs ->
@@ -206,7 +240,8 @@ class SettingsStore(private val context: Context) {
                 listOf(
                     BASE_RESUME_MAP, BASE_CONTINUE_WATCHING, BASE_FAVORITE_LIVE_IDS,
                     BASE_RECENT_SEARCHES, BASE_PLAYBACK_SPEED, BASE_ASPECT_MODE,
-                    BASE_SUBTITLE_LANGUAGE, BASE_LOCAL_SUBTITLE_URI, BASE_AUTO_PLAY_NEXT, BASE_WATCHLIST, BASE_WATCH_HISTORY,
+                    BASE_SUBTITLE_LANGUAGE, BASE_LOCAL_SUBTITLE_URI, BASE_AUTO_PLAY_NEXT, BASE_CAPTION_SCALE, BASE_CAPTION_BACKGROUND, BASE_CAPTION_BOTTOM_PADDING,
+                    BASE_WATCHLIST, BASE_WATCH_HISTORY,
                     BASE_EPG_REMINDERS, BASE_COLLECTIONS
                 ).forEach { base -> prefs.remove(profileKey(base, id)) }
             }
@@ -223,6 +258,9 @@ class SettingsStore(private val context: Context) {
                 // Persisted document URIs may not be readable on a different device after restore.
                 prefs[profileKey(BASE_LOCAL_SUBTITLE_URI, id)] = ""
                 prefs[profileKey(BASE_AUTO_PLAY_NEXT, id)] = data.playbackPreferences.autoPlayNextEpisode.toString()
+                prefs[profileKey(BASE_CAPTION_SCALE, id)] = data.playbackPreferences.captionScale.coerceIn(0.75f, 1.5f).toString()
+                prefs[profileKey(BASE_CAPTION_BACKGROUND, id)] = data.playbackPreferences.captionBackground.takeIf { it in setOf("SHADOW", "DARK", "BOX") } ?: "SHADOW"
+                prefs[profileKey(BASE_CAPTION_BOTTOM_PADDING, id)] = data.playbackPreferences.captionBottomPadding.coerceIn(0.02f, 0.25f).toString()
                 prefs[profileKey(BASE_WATCHLIST, id)] = json.encodeToString(data.watchlist.take(200))
                 prefs[profileKey(BASE_WATCH_HISTORY, id)] = json.encodeToString(data.watchHistory.take(100))
                 prefs[profileKey(BASE_EPG_REMINDERS, id)] = json.encodeToString(data.epgReminders.take(100))
@@ -249,6 +287,12 @@ class SettingsStore(private val context: Context) {
 
     suspend fun updateLocalPort(port: Int) {
         context.dataStore.edit { it[KEY_LOCAL_PORT] = port.coerceIn(1024, 65535) }
+    }
+
+    suspend fun updateHomeSectionOrder(sectionIds: List<String>) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_HOME_SECTION_ORDER] = json.encodeToString(sectionIds.filter { it in HOME_SECTION_IDS }.distinct())
+        }
     }
 
     suspend fun updateLanCredentials(username: String, password: String) {
@@ -309,9 +353,128 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    suspend fun selectProfile(profileId: String) {
+    suspend fun updateCaptionScale(scale: Float) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_CAPTION_SCALE, pid)] = scale.coerceIn(0.75f, 1.5f).toString()
+        }
+    }
+
+    suspend fun updateCaptionBackground(mode: String) {
+        val clean = mode.takeIf { it in setOf("SHADOW", "DARK", "BOX") } ?: "SHADOW"
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_CAPTION_BACKGROUND, pid)] = clean
+        }
+    }
+
+    suspend fun updateCaptionBottomPadding(value: Float) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_CAPTION_BOTTOM_PADDING, pid)] = value.coerceIn(0.02f, 0.25f).toString()
+        }
+    }
+
+    suspend fun getProfileProtection(profileId: String): ProfileProtection {
+        val prefs = context.dataStore.data.first()
+        val pin = prefs[profileKey(BASE_PARENTAL_PIN, profileId)].orEmpty()
+        return ProfileProtection(
+            enabled = prefs[profileKey(BASE_PARENTAL_ENABLED, profileId)]?.toBooleanStrictOrNull() ?: false,
+            pinConfigured = pin.isNotBlank(),
+            adultContentAllowed = prefs[profileKey(BASE_ADULT_CONTENT_ALLOWED, profileId)]?.toBooleanStrictOrNull() ?: false
+        )
+    }
+
+    suspend fun recordSourceFeedback(providerId: String, working: Boolean) {
+        val key = providerId.trim().lowercase().take(120)
+        if (key.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            val prefKey = profileKey(BASE_SOURCE_RELIABILITY, pid)
+            val feedback = decodeSourceReliability(prefs[prefKey]).toMutableMap()
+            val current = feedback[key] ?: SourceReliability()
+            feedback[key] = if (working) current.copy(working = (current.working + 1).coerceAtMost(9999))
+                else current.copy(problems = (current.problems + 1).coerceAtMost(9999))
+            prefs[prefKey] = json.encodeToString(feedback)
+        }
+    }
+
+    suspend fun updateAdultContentAllowed(allowed: Boolean) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_ADULT_CONTENT_ALLOWED, pid)] = allowed.toString()
+        }
+    }
+
+    suspend fun profileSwitchRequiresPin(targetProfileId: String): Boolean {
+        val prefs = context.dataStore.data.first()
+        val currentId = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+        if (currentId == targetProfileId) return false
+        val currentEnabled = prefs[profileKey(BASE_PARENTAL_ENABLED, currentId)]?.toBooleanStrictOrNull() ?: false
+        val targetEnabled = prefs[profileKey(BASE_PARENTAL_ENABLED, targetProfileId)]?.toBooleanStrictOrNull() ?: false
+        return currentEnabled || targetEnabled
+    }
+
+    suspend fun verifyProfilePin(profileId: String, pin: String): Boolean {
+        val stored = context.dataStore.data.first()[profileKey(BASE_PARENTAL_PIN, profileId)].orEmpty()
+        return verifyPinHash(stored, pin)
+    }
+
+    suspend fun setProfileParentalPin(profileId: String, pin: String) {
+        require(pin.matches(Regex("[0-9]{4,12}"))) { "PIN must contain 4–12 digits" }
+        context.dataStore.edit { prefs ->
+            prefs[profileKey(BASE_PARENTAL_PIN, profileId)] = createPinHash(pin)
+            prefs[profileKey(BASE_PARENTAL_ENABLED, profileId)] = "true"
+        }
+    }
+
+    suspend fun clearProfileParentalPin(profileId: String, pin: String) {
+        require(verifyProfilePin(profileId, pin)) { "Incorrect PIN" }
+        context.dataStore.edit { prefs ->
+            prefs.remove(profileKey(BASE_PARENTAL_PIN, profileId))
+            prefs.remove(profileKey(BASE_ADULT_CONTENT_ALLOWED, profileId))
+            prefs[profileKey(BASE_PARENTAL_ENABLED, profileId)] = "false"
+        }
+    }
+
+    suspend fun selectProfile(profileId: String, pin: String? = null) {
         val clean = profileId.trim().ifEmpty { "default" }
+        val prefs = context.dataStore.data.first()
+        val currentId = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+        if (clean != currentId) {
+            val currentLocked = prefs[profileKey(BASE_PARENTAL_ENABLED, currentId)]?.toBooleanStrictOrNull() ?: false
+            val targetLocked = prefs[profileKey(BASE_PARENTAL_ENABLED, clean)]?.toBooleanStrictOrNull() ?: false
+            if (currentLocked || targetLocked) {
+                val pinAccepted = pin != null && (
+                    (currentLocked && verifyPinHash(prefs[profileKey(BASE_PARENTAL_PIN, currentId)].orEmpty(), pin)) ||
+                        (targetLocked && verifyPinHash(prefs[profileKey(BASE_PARENTAL_PIN, clean)].orEmpty(), pin))
+                    )
+                require(pinAccepted) { "A valid profile PIN is required" }
+            }
+        }
         context.dataStore.edit { it[KEY_ACTIVE_PROFILE] = clean }
+    }
+
+    private fun createPinHash(pin: String): String {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val spec = PBEKeySpec(pin.toCharArray(), salt, 120_000, 256)
+        val hash = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        spec.clearPassword()
+        return Base64.encodeToString(salt, Base64.NO_WRAP) + ":" + Base64.encodeToString(hash, Base64.NO_WRAP)
+    }
+
+    private fun verifyPinHash(stored: String, pin: String): Boolean {
+        if (stored.isBlank() || !pin.matches(Regex("[0-9]{4,12}"))) return false
+        val parts = stored.split(":", limit = 2)
+        if (parts.size != 2) return false
+        return runCatching {
+            val salt = Base64.decode(parts[0], Base64.NO_WRAP)
+            val expected = Base64.decode(parts[1], Base64.NO_WRAP)
+            val spec = PBEKeySpec(pin.toCharArray(), salt, 120_000, expected.size * 8)
+            val actual = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            spec.clearPassword()
+            java.security.MessageDigest.isEqual(expected, actual)
+        }.getOrDefault(false)
     }
 
     suspend fun addProfile(name: String): UserProfile {
@@ -325,7 +488,6 @@ class SettingsStore(private val context: Context) {
             if (current.size < 6) {
                 current.add(created)
                 prefs[KEY_PROFILES] = json.encodeToString(current)
-                prefs[KEY_ACTIVE_PROFILE] = created.id
             }
         }
         return created
@@ -352,9 +514,17 @@ class SettingsStore(private val context: Context) {
             prefs.remove(profileKey(BASE_SUBTITLE_LANGUAGE, profileId))
             prefs.remove(profileKey(BASE_LOCAL_SUBTITLE_URI, profileId))
             prefs.remove(profileKey(BASE_AUTO_PLAY_NEXT, profileId))
+            prefs.remove(profileKey(BASE_CAPTION_SCALE, profileId))
+            prefs.remove(profileKey(BASE_CAPTION_BACKGROUND, profileId))
+            prefs.remove(profileKey(BASE_CAPTION_BOTTOM_PADDING, profileId))
             prefs.remove(profileKey(BASE_WATCHLIST, profileId))
             prefs.remove(profileKey(BASE_WATCH_HISTORY, profileId))
+            prefs.remove(profileKey(BASE_COLLECTIONS, profileId))
             prefs.remove(profileKey(BASE_EPG_REMINDERS, profileId))
+            prefs.remove(profileKey(BASE_PARENTAL_ENABLED, profileId))
+            prefs.remove(profileKey(BASE_PARENTAL_PIN, profileId))
+            prefs.remove(profileKey(BASE_ADULT_CONTENT_ALLOWED, profileId))
+            prefs.remove(profileKey(BASE_SOURCE_RELIABILITY, profileId))
         }
     }
 
@@ -642,8 +812,16 @@ class SettingsStore(private val context: Context) {
         aspectMode = prefs[profileKey(BASE_ASPECT_MODE, profileId)]?.takeIf { it in setOf("FIT", "FILL", "STRETCH") } ?: "FIT",
         subtitleLanguage = prefs[profileKey(BASE_SUBTITLE_LANGUAGE, profileId)]?.takeIf { it in setOf("tr", "en", "off") } ?: "tr",
         autoPlayNextEpisode = prefs[profileKey(BASE_AUTO_PLAY_NEXT, profileId)]?.toBooleanStrictOrNull() ?: true,
-        localSubtitleUri = prefs[profileKey(BASE_LOCAL_SUBTITLE_URI, profileId)].orEmpty()
+        localSubtitleUri = prefs[profileKey(BASE_LOCAL_SUBTITLE_URI, profileId)].orEmpty(),
+        captionScale = prefs[profileKey(BASE_CAPTION_SCALE, profileId)]?.toFloatOrNull()?.coerceIn(0.75f, 1.5f) ?: 1.0f,
+        captionBackground = prefs[profileKey(BASE_CAPTION_BACKGROUND, profileId)]?.takeIf { it in setOf("SHADOW", "DARK", "BOX") } ?: "SHADOW",
+        captionBottomPadding = prefs[profileKey(BASE_CAPTION_BOTTOM_PADDING, profileId)]?.toFloatOrNull()?.coerceIn(0.02f, 0.25f) ?: 0.08f
     )
+
+    private fun decodeSourceReliability(raw: String?): Map<String, SourceReliability> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching { json.decodeFromString<Map<String, SourceReliability>>(raw) }.getOrDefault(emptyMap())
+    }
 
     private fun decodeResumeMap(raw: String?): Map<String, Long> {
         if (raw.isNullOrBlank()) return emptyMap()

@@ -63,13 +63,20 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
+import app.atlas.tv.data.ProfileProtection
 import app.atlas.tv.data.MediaItemSummary
+import app.atlas.tv.ui.components.AtlasStateMessage
 import app.atlas.tv.ui.components.MediaCard
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 @Composable
 fun SearchScreen(
@@ -82,12 +89,16 @@ fun SearchScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val recentSearches by app.settings.recentSearchesFlow.collectAsState(initial = emptyList())
+    val profileProtection by app.settings.activeProfileProtectionFlow.collectAsState(initial = ProfileProtection())
 
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("all") }
     var results by remember { mutableStateOf<List<MediaItemSummary>>(emptyList()) }
     var trendingPreview by remember { mutableStateOf<List<MediaItemSummary>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    var checkingSources by remember { mutableStateOf(false) }
+    var sourceAvailability by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var onlyPlayable by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var textFocused by remember { mutableStateOf(false) }
 
@@ -98,10 +109,43 @@ fun SearchScreen(
         trendingPreview = runCatching { app.repository.getHome().trending }.getOrDefault(emptyList())
     }
 
-    val displayedItems = remember(query, results, trendingPreview, typeFilter) {
+    val displayedItems = remember(query, results, trendingPreview, typeFilter, onlyPlayable, sourceAvailability, profileProtection.adultContentAllowed) {
         val source = if (query.trim().length >= 2) results else trendingPreview
-        if (typeFilter == "all") source
-        else source.filter { it.type.equals(typeFilter, ignoreCase = true) }
+        val allowed = if (profileProtection.adultContentAllowed) source else source.filterNot { it.isAdult == true }
+        val typed = if (typeFilter == "all") allowed
+        else allowed.filter { it.type.equals(typeFilter, ignoreCase = true) }
+        if (onlyPlayable && query.trim().length >= 2) typed.filter { sourceAvailability["${it.type}:${it.id}"] == true } else typed
+    }
+
+    LaunchedEffect(onlyPlayable, results) {
+        if (!onlyPlayable || query.trim().length < 2) {
+            checkingSources = false
+            return@LaunchedEffect
+        }
+        val pending = results.take(20).filter { "${it.type}:${it.id}" !in sourceAvailability }
+        if (pending.isEmpty()) return@LaunchedEffect
+        checkingSources = true
+        try {
+            val semaphore = Semaphore(4)
+            val checked = coroutineScope {
+                pending.map { item ->
+                    async {
+                        semaphore.withPermit {
+                            val key = "${item.type}:${item.id}"
+                            val playable = runCatching {
+                                app.repository.discoverSources(
+                                    item.type, item.id, item.title, item.originalTitle, item.year, 1, 1
+                                ).isNotEmpty()
+                            }.getOrDefault(false)
+                            key to playable
+                        }
+                    }
+                }.awaitAll().toMap()
+            }
+            sourceAvailability = sourceAvailability + checked
+        } finally {
+            checkingSources = false
+        }
     }
 
     fun exitSearchFieldToResults() {
@@ -312,6 +356,19 @@ fun SearchScreen(
             }
         }
 
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TvChip(
+                label = if (onlyPlayable) "Yalnızca kaynağı bulunanlar" else "Oynatılabilir olanları filtrele",
+                selected = onlyPlayable,
+                onClick = { onlyPlayable = !onlyPlayable }
+            )
+            if (checkingSources) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AtlasColors.Accent, strokeWidth = 2.dp)
+                Text("Kaynaklar kontrol ediliyor…", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+            }
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
 
         if (query.trim().length < 2 && recentSearches.isNotEmpty()) {
@@ -343,36 +400,25 @@ fun SearchScreen(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        if (searching) {
+        if (searching || checkingSources) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = AtlasColors.Accent)
             }
         } else if (errorMsg != null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(errorMsg.orEmpty(), color = AtlasColors.Error)
-            }
+            AtlasStateMessage(
+                title = "Arama tamamlanamadı",
+                message = errorMsg.orEmpty(),
+                isError = true,
+                actionLabel = "Aramayı Temizle",
+                onAction = { query = "" }
+            )
         } else if (displayedItems.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        when {
-                            query.trim().length < 2 -> "TMDB üzerinden film, dizi veya anime aramak için en az 2 harf yazın."
-                            errorMsg != null -> "Arama tamamlanamadı. Bağlantınızı kontrol edip yeniden deneyin."
-                            else -> "“${query.trim()}” için sonuç bulunamadı."
-                        },
-                        color = AtlasColors.TextSecondary
-                    )
-                    if (query.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        TvPillButton(
-                            text = "Aramayı Temizle",
-                            icon = Icons.Default.Clear,
-                            primary = false,
-                            onClick = { query = "" }
-                        )
-                    }
-                }
-            }
+            AtlasStateMessage(
+                title = if (query.trim().length < 2) "Aramaya başlayın" else "Sonuç bulunamadı",
+                message = if (query.trim().length < 2) "Film, dizi veya anime aramak için en az iki harf yazın." else "“${query.trim()}” için eşleşme bulunamadı.",
+                actionLabel = if (query.isNotBlank()) "Aramayı Temizle" else null,
+                onAction = if (query.isNotBlank()) ({ query = "" }) else null
+            )
         } else {
             if (query.trim().length < 2) {
                 Text(

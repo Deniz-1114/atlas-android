@@ -16,7 +16,8 @@ data class MediaItemSummary(
     @SerialName("backdrop_url") val backdropUrl: String = "",
     val overview: String = "",
     val rating: Double = 0.0,
-    val genres: List<String> = emptyList()
+    val genres: List<String> = emptyList(),
+    @SerialName("is_adult") val isAdult: Boolean? = null
 ) {
     fun toLibraryItem(): LibraryItem = LibraryItem(
         id = "$type:$id",
@@ -90,6 +91,7 @@ data class TMDBFullDetails(
     val runtime: Int = 0,
     val rating: Double = 0.0,
     val overview: String = "",
+    @SerialName("is_adult") val isAdult: Boolean? = null,
     @SerialName("poster_url") val posterUrl: String = "",
     @SerialName("backdrop_url") val backdropUrl: String = "",
     val genres: List<String> = emptyList(),
@@ -282,7 +284,10 @@ data class PlaybackPreferences(
     val aspectMode: String = "FIT",
     val subtitleLanguage: String = "tr",
     val autoPlayNextEpisode: Boolean = true,
-    val localSubtitleUri: String = ""
+    val localSubtitleUri: String = "",
+    val captionScale: Float = 1.0f,
+    val captionBackground: String = "SHADOW",
+    val captionBottomPadding: Float = 0.08f
 )
 
 @Immutable
@@ -400,6 +405,19 @@ data class DiscoveredServer(
 data class UserProfile(
     val id: String = "default",
     val name: String = "Ana Profil"
+)
+
+@Serializable
+data class SourceReliability(
+    val working: Int = 0,
+    val problems: Int = 0
+)
+
+@Serializable
+data class ProfileProtection(
+    val enabled: Boolean = false,
+    val pinConfigured: Boolean = false,
+    val adultContentAllowed: Boolean = false
 )
 
 @Serializable

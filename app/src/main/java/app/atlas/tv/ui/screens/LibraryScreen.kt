@@ -60,6 +60,7 @@ import app.atlas.tv.data.LibraryItem
 import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.data.OfflineDownloadItem
 import app.atlas.tv.data.PlaybackArgs
+import app.atlas.tv.ui.components.AtlasStateMessage
 import app.atlas.tv.ui.components.MediaCard
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
@@ -270,16 +271,17 @@ fun LibraryScreen(
                 CircularProgressIndicator(color = AtlasColors.Accent)
             }
         } else if (filtered.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    when (filter) {
-                        "watchlist" -> "İzleme listeniz boş. Detay sayfalarından başlık ekleyebilirsiniz."
-                        "history" -> "İzleme geçmişiniz burada görünecek."
-                        else -> if (selectedCollection != null) "${selectedCollection.name} koleksiyonu boş. İçerik detaylarından koleksiyona ekleyin." else "Kitaplığınız henüz boş. Film, dizi veya anime detayından ekleyebilirsiniz."
-                    },
-                    color = AtlasColors.TextSecondary
-                )
+            val emptyTitle = when (filter) {
+                "watchlist" -> "İzleme listeniz boş"
+                "history" -> "Henüz izleme geçmişi yok"
+                else -> selectedCollection?.name ?: "Kitaplığınız boş"
             }
+            val emptyMessage = when (filter) {
+                "watchlist" -> "Detay sayfalarından başlık ekleyebilirsiniz."
+                "history" -> "İzlendi olarak işaretlenen başlıklar burada görünür."
+                else -> if (selectedCollection != null) "İçerik detaylarından bu koleksiyona başlık ekleyin." else "Film, dizi veya anime detayından içerik ekleyebilirsiniz."
+            }
+            AtlasStateMessage(title = emptyTitle, message = emptyMessage)
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = if (isTv) 160.dp else 124.dp),

@@ -97,6 +97,13 @@ private data class NavTab(
     val icon: ImageVector
 )
 
+private data class DeepLinkTarget(
+    val type: String,
+    val id: Int,
+    val season: Int = 0,
+    val episode: Int = 0
+)
+
 private val TopTabs = listOf(
     NavTab("home", "Ana Sayfa", Icons.Default.Home),
     NavTab("search", "Ara", Icons.Default.Search),
@@ -109,7 +116,7 @@ class MainActivity : ComponentActivity() {
 
     private var isInPipMode by mutableStateOf(false)
     private var canAutoEnterPip = false
-    private var deepLinkTarget by mutableStateOf<Pair<String, Int>?>(null)
+    private var deepLinkTarget by mutableStateOf<DeepLinkTarget?>(null)
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -120,8 +127,10 @@ class MainActivity : ComponentActivity() {
         if (data.scheme == "atlas" && data.host == "open") {
             val type = data.getQueryParameter("type")?.ifBlank { "movie" } ?: "movie"
             val id = data.getQueryParameter("id")?.toIntOrNull() ?: 0
+            val season = data.getQueryParameter("season")?.toIntOrNull() ?: 0
+            val episode = data.getQueryParameter("episode")?.toIntOrNull() ?: 0
             if (id > 0) {
-                deepLinkTarget = type to id
+                deepLinkTarget = DeepLinkTarget(type, id, season, episode)
             }
         }
     }
@@ -238,7 +247,11 @@ private fun AtlasRootApp(
 
     LaunchedEffect(deepLinkTarget) {
         val target = deepLinkTarget ?: return@LaunchedEffect
-        navController.navigate("detail/${target.first}/${target.second}")
+        val detailRoute = buildString {
+            append("detail/${target.type}/${target.id}")
+            if (target.season > 0 && target.episode > 0) append("?season=${target.season}&episode=${target.episode}")
+        }
+        navController.navigate(detailRoute)
         onConsumeDeepLink()
     }
 
@@ -533,17 +546,23 @@ private fun AtlasNavHost(
             )
         }
         composable(
-            route = "detail/{type}/{id}",
+            route = "detail/{type}/{id}?season={season}&episode={episode}",
             arguments = listOf(
                 navArgument("type") { type = NavType.StringType },
-                navArgument("id") { type = NavType.IntType }
+                navArgument("id") { type = NavType.IntType },
+                navArgument("season") { type = NavType.IntType; defaultValue = 0 },
+                navArgument("episode") { type = NavType.IntType; defaultValue = 0 }
             )
         ) { entry ->
             val type = entry.arguments?.getString("type") ?: "movie"
             val id = entry.arguments?.getInt("id") ?: 0
+            val requestedSeason = entry.arguments?.getInt("season") ?: 0
+            val requestedEpisode = entry.arguments?.getInt("episode") ?: 0
             DetailScreen(
                 mediaType = type,
                 tmdbId = id,
+                requestedSeason = requestedSeason,
+                requestedEpisode = requestedEpisode,
                 isTv = isTv,
                 onBack = { navController.popBackStack() },
                 onOpenDetails = onOpenDetails,

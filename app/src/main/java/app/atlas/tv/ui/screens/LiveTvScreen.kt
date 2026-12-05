@@ -18,9 +18,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -90,6 +93,7 @@ import app.atlas.tv.data.EPGProgramme
 import app.atlas.tv.data.EPGReminder
 import app.atlas.tv.data.LiveChannel
 import app.atlas.tv.data.PlaybackArgs
+import app.atlas.tv.ui.components.AtlasStateMessage
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
@@ -371,9 +375,13 @@ fun LiveTvScreen(
                 CircularProgressIndicator(color = AtlasColors.Accent)
             }
         } else if (errorMsg != null && channels.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(errorMsg.orEmpty(), color = AtlasColors.Error)
-            }
+            AtlasStateMessage(
+                title = "Canlı TV yüklenemedi",
+                message = errorMsg.orEmpty(),
+                isError = true,
+                actionLabel = "Yeniden Dene",
+                onAction = { scope.launch { loadLive() } }
+            )
         } else if (selectedGroup == "Favoriler" && filtered.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -470,7 +478,7 @@ fun LiveTvScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Program Rehberi", color = Color.White, fontSize = if (isTv) 22.sp else 19.sp, fontWeight = FontWeight.Bold)
-                            Text("Kanallara göre sıradaki yayınlar", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                            Text("6 saatlik zaman çizelgesi • programa dokunarak hatırlatıcı kurun", color = AtlasColors.TextSecondary, fontSize = 12.sp)
                         }
                         TvPillButton(text = "Yenile", icon = Icons.Default.Refresh, onClick = { loadGuide() })
                         TvIconButton(
@@ -488,63 +496,85 @@ fun LiveTvScreen(
                         guideSchedules.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text("EPG programı bulunamadı. Rehberi yenileyerek tekrar deneyin.", color = AtlasColors.TextSecondary)
                         }
-                        else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(guideSchedules, key = { it.channelId }) { schedule ->
-                                Surface(
-                                    color = AtlasColors.Surface,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, AtlasColors.CardBorder),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(schedule.channelName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                            if (schedule.group.isNotBlank()) {
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(schedule.group, color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                        else -> {
+                            val windowStart = (nowSec / 3600L) * 3600L
+                            val timelineWidth = 720.dp
+                            val nowOffsetDp = (((nowSec - windowStart) / 60.0).coerceIn(0.0, 360.0) * 2.0).dp
+                            val timelineScrollState = rememberScrollState()
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Kanallar", modifier = Modifier.width(140.dp), color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                                    Row(modifier = Modifier.weight(1f).horizontalScroll(timelineScrollState)) {
+                                        (0 until 6).forEach { hour ->
+                                            val tick = windowStart + hour * 3600L
+                                            val label = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(tick * 1000L))
+                                            Box(modifier = Modifier.width(120.dp).padding(vertical = 6.dp)) {
+                                                Text(label, color = AtlasColors.Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
-                                        Spacer(modifier = Modifier.height(6.dp))
-                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            items(schedule.programmes, key = { "${schedule.channelId}:${it.startUnix}" }) { programme ->
-                                                val reminderId = "${schedule.channelId}:${programme.startUnix}"
-                                                val isReminderSet = epgReminders.any { it.id == reminderId }
-                                                Surface(
-                                                    modifier = Modifier.width(if (isTv) 210.dp else 180.dp),
-                                                    color = AtlasColors.SurfaceVariant,
-                                                    shape = RoundedCornerShape(10.dp)
-                                                ) {
-                                                    Column(modifier = Modifier.padding(10.dp)) {
-                                                        val startTime = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(programme.startUnix * 1000L))
-                                                        val endTime = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(programme.stopUnix * 1000L))
-                                                        Text("$startTime – $endTime", color = AtlasColors.Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                                        Spacer(modifier = Modifier.height(4.dp))
-                                                        Text(programme.title, color = Color.White, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                                        Spacer(modifier = Modifier.height(4.dp))
-                                                        TvPillButton(
-                                                            text = if (isReminderSet) "Hatırlatılıyor" else "Hatırlat",
-                                                            icon = if (isReminderSet) Icons.Default.NotificationsActive else Icons.Default.Notifications,
-                                                            primary = isReminderSet,
-                                                            onClick = {
-                                                                scope.launch {
-                                                                    if (isReminderSet) {
-                                                                        app.settings.removeEPGReminder(reminderId)
-                                                                    } else {
-                                                                        app.settings.addEPGReminder(
-                                                                            EPGReminder(
-                                                                                id = reminderId,
-                                                                                channelId = schedule.channelId,
-                                                                                channelName = schedule.channelName,
-                                                                                programmeTitle = programme.title,
-                                                                                description = programme.description,
-                                                                                startUnix = programme.startUnix
-                                                                            )
-                                                                        )
-                                                                    }
-                                                                }
-                                                            },
-                                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                    }
+                                }
+                                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    items(guideSchedules, key = { it.channelId }) { schedule ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().height(82.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.width(140.dp).padding(end = 8.dp)) {
+                                                Text(schedule.channelName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                if (schedule.group.isNotBlank()) Text(schedule.group, color = AtlasColors.TextSecondary, fontSize = 10.sp, maxLines = 1)
+                                            }
+                                            Box(modifier = Modifier.weight(1f).horizontalScroll(timelineScrollState).height(78.dp)) {
+                                                Box(modifier = Modifier.width(timelineWidth).height(78.dp)) {
+                                                    (0..6).forEach { hour ->
+                                                        Box(
+                                                            modifier = Modifier.offset(x = (hour * 120).dp).width(1.dp).height(78.dp)
+                                                                .background(AtlasColors.CardBorder.copy(alpha = 0.7f))
                                                         )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.offset(x = nowOffsetDp).width(2.dp).height(78.dp)
+                                                            .background(AtlasColors.Accent.copy(alpha = 0.9f))
+                                                    )
+                                                    schedule.programmes.forEach { programme ->
+                                                        val leftMinutes = ((programme.startUnix - windowStart) / 60.0).coerceAtLeast(0.0)
+                                                        val rightMinutes = ((programme.stopUnix - windowStart) / 60.0).coerceAtMost(360.0)
+                                                        val minutes = rightMinutes - leftMinutes
+                                                        if (minutes > 0) {
+                                                            val reminderId = "${schedule.channelId}:${programme.startUnix}"
+                                                            val isReminderSet = epgReminders.any { it.id == reminderId }
+                                                            val startTime = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(programme.startUnix * 1000L))
+                                                            val endTime = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(programme.stopUnix * 1000L))
+                                                            Surface(
+                                                                modifier = Modifier.offset(x = (leftMinutes * 2).dp, y = 4.dp)
+                                                                    .width((minutes * 2).dp.coerceAtLeast(38.dp)).height(70.dp)
+                                                                    .padding(horizontal = 2.dp)
+                                                                    .clickable {
+                                                                        scope.launch {
+                                                                            if (isReminderSet) app.settings.removeEPGReminder(reminderId)
+                                                                            else app.settings.addEPGReminder(
+                                                                                EPGReminder(
+                                                                                    id = reminderId,
+                                                                                    channelId = schedule.channelId,
+                                                                                    channelName = schedule.channelName,
+                                                                                    programmeTitle = programme.title,
+                                                                                    description = programme.description,
+                                                                                    startUnix = programme.startUnix
+                                                                                )
+                                                                            )
+                                                                        }
+                                                                    },
+                                                                color = if (isReminderSet) AtlasColors.Accent.copy(alpha = 0.32f) else AtlasColors.SurfaceVariant,
+                                                                shape = RoundedCornerShape(8.dp),
+                                                                border = BorderStroke(1.dp, if (isReminderSet) AtlasColors.Accent else AtlasColors.CardBorder)
+                                                            ) {
+                                                                Column(modifier = Modifier.padding(6.dp)) {
+                                                                    Text("$startTime–$endTime", color = AtlasColors.Sky, fontSize = 9.sp, maxLines = 1)
+                                                                    Text(programme.title, color = Color.White, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                                    Text(if (isReminderSet) "● Hatırlatılıyor" else "Hatırlatmak için seç", color = AtlasColors.TextSecondary, fontSize = 9.sp, maxLines = 1)
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }

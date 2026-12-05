@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
+import app.atlas.tv.data.ProfileProtection
 import app.atlas.tv.data.CastMember
 import app.atlas.tv.data.DiscoveredSource
 import app.atlas.tv.data.MediaItemSummary
@@ -99,6 +100,8 @@ import java.io.File
 fun DetailScreen(
     mediaType: String,
     tmdbId: Int,
+    requestedSeason: Int = 0,
+    requestedEpisode: Int = 0,
     isTv: Boolean,
     onBack: () -> Unit,
     onOpenDetails: (MediaItemSummary) -> Unit,
@@ -109,8 +112,10 @@ fun DetailScreen(
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
     val offlineDownloads by app.settings.offlineDownloadsFlow.collectAsState(initial = emptyList())
+    val continueWatching by app.settings.continueWatchingFlow.collectAsState(initial = emptyList())
     val watchlist by app.settings.watchlistFlow.collectAsState(initial = emptyList())
     val collections by app.settings.collectionsFlow.collectAsState(initial = emptyList())
+    val profileProtection by app.settings.activeProfileProtectionFlow.collectAsState(initial = ProfileProtection())
 
     var details by remember { mutableStateOf<TMDBFullDetails?>(null) }
     var showCollectionPicker by remember { mutableStateOf(false) }
@@ -127,6 +132,7 @@ fun DetailScreen(
 
     var inLibrary by remember { mutableStateOf(false) }
     var resumeMs by remember { mutableStateOf(0L) }
+    var deepLinkPlaybackStarted by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
 
     LaunchedEffect(isTv, details?.id) {
@@ -135,13 +141,20 @@ fun DetailScreen(
         }
     }
 
-    LaunchedEffect(mediaType, tmdbId) {
+    LaunchedEffect(mediaType, tmdbId, profileProtection.adultContentAllowed) {
         loading = true
+        details = null
         errorMsg = null
         sources = emptyList()
         selectedSource = null
         try {
             val det = app.repository.getDetails(mediaType, tmdbId)
+            if (det.isAdult == true && !profileProtection.adultContentAllowed) {
+                details = null
+                errorMsg = "Bu profil için yetişkin içerikleri kısıtlanmıştır. Ayarlar'dan profil PIN'iyle izin verebilirsiniz."
+                loading = false
+                return@LaunchedEffect
+            }
             details = det
             episodes = det.episodes
             if (det.seasons.isNotEmpty()) {
@@ -171,6 +184,37 @@ fun DetailScreen(
             loading = false
             loadingSources = false
             errorMsg = e.message ?: "Detaylar yüklenemedi"
+        }
+    }
+
+    LaunchedEffect(details?.id, requestedSeason, requestedEpisode) {
+        val det = details ?: return@LaunchedEffect
+        if (requestedSeason > 0 && requestedEpisode > 0 && !deepLinkPlaybackStarted) {
+            val episode = runCatching {
+                app.repository.getSeasonEpisodes(det.id, requestedSeason)
+                    .firstOrNull { it.episodeNumber == requestedEpisode }
+            }.getOrNull()
+            if (episode != null) {
+                deepLinkPlaybackStarted = true
+                onPlay(
+                    PlaybackArgs(
+                        title = det.title,
+                        subtitle = "S${requestedSeason} • E${requestedEpisode}",
+                        mediaType = det.type,
+                        tmdbId = det.id,
+                        originalTitle = det.originalTitle,
+                        year = det.year,
+                        season = requestedSeason,
+                        episode = requestedEpisode,
+                        totalEpisodes = det.seasons.firstOrNull { it.seasonNumber == requestedSeason }?.episodeCount ?: 1,
+                        posterUrl = det.posterUrl,
+                        backdropUrl = det.backdropUrl,
+                        seasonEpisodeCounts = det.seasons.associate { it.seasonNumber to it.episodeCount }.filterValues { it > 0 }
+                    )
+                )
+            } else {
+                Toast.makeText(context, "Bu bölüm bulunamadı; başlık detayları açıldı", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -262,6 +306,23 @@ fun DetailScreen(
     )
 
     val isSeries = det.type == "series" || det.type == "anime" || det.seasons.isNotEmpty()
+
+    fun shareEpisode(episode: TMDBEpisode) {
+        val link = Uri.Builder()
+            .scheme("atlas")
+            .authority("open")
+            .appendQueryParameter("type", det.type)
+            .appendQueryParameter("id", det.id.toString())
+            .appendQueryParameter("season", episode.seasonNumber.toString())
+            .appendQueryParameter("episode", episode.episodeNumber.toString())
+            .build()
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "${det.title} • S${episode.seasonNumber} E${episode.episodeNumber}\\n$link")
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "Bölümü Atlas ile paylaş")) }
+            .onFailure { Toast.makeText(context, "Paylaşım açılamadı", Toast.LENGTH_SHORT).show() }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -357,17 +418,19 @@ fun DetailScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    val epNum = episodes.firstOrNull()?.episodeNumber ?: 1
+                    val resumeEntry = continueWatching.firstOrNull { it.tmdbId == det.id && it.mediaType == det.type }
+                    val epNum = resumeEntry?.episode ?: episodes.firstOrNull()?.episodeNumber ?: 1
+                    val playSeason = resumeEntry?.season ?: selectedSeason
                     val primaryPlayArgs = PlaybackArgs(
                         title = det.title,
-                        subtitle = if (isSeries) "S${selectedSeason} • E${epNum}" else det.year,
+                        subtitle = if (isSeries) "S${playSeason} • E${epNum}" else det.year,
                         mediaType = det.type,
                         tmdbId = det.id,
                         originalTitle = det.originalTitle,
                         year = det.year,
-                        season = selectedSeason,
+                        season = playSeason,
                         episode = epNum,
-                        totalEpisodes = episodes.size.coerceAtLeast(1),
+                        totalEpisodes = resumeEntry?.totalEpisodes ?: episodes.size.coerceAtLeast(1),
                         provider = selectedSource?.providerId.orEmpty(),
                         audio = selectedSource?.audioType.orEmpty(),
                         posterUrl = det.posterUrl,
@@ -375,14 +438,15 @@ fun DetailScreen(
                         seasonEpisodeCounts = det.seasons.associate { it.seasonNumber to it.episodeCount }.filterValues { it > 0 }
                     )
 
-                    val resumeText = if (!isSeries && resumeMs > 10_000L) {
-                        val mins = (resumeMs / 60000L)
-                        val secs = (resumeMs / 1000L) % 60L
-                        String.format("Devam Et (%d:%02d)", mins, secs)
-                    } else if (isSeries) {
-                        "1. Bölümü İzle"
-                    } else {
-                        "İzle"
+                    val resumeText = when {
+                        resumeEntry != null -> "Devam Et • S${resumeEntry.season} E${resumeEntry.episode}"
+                        !isSeries && resumeMs > 10_000L -> {
+                            val mins = (resumeMs / 60000L)
+                            val secs = (resumeMs / 1000L) % 60L
+                            String.format("Devam Et (%d:%02d)", mins, secs)
+                        }
+                        isSeries -> "1. Bölümü İzle"
+                        else -> "İzle"
                     }
 
                     TvPillButton(
@@ -392,6 +456,16 @@ fun DetailScreen(
                         onClick = { onPlay(primaryPlayArgs) },
                         modifier = if (isTv) Modifier.focusRequester(playFocus) else Modifier
                     )
+                    if (resumeEntry != null) {
+                        TvPillButton(
+                            text = "Baştan Oynat",
+                            icon = Icons.Default.Refresh,
+                            primary = false,
+                            onClick = {
+                                onPlay(primaryPlayArgs.copy(season = 1, episode = 1, subtitle = if (isSeries) "S1 • E1" else det.year))
+                            }
+                        )
+                    }
 
                     TvPillButton(
                         text = if (inLibrary) "Kitaplıkta" else "Kitaplığa Ekle",
@@ -642,6 +716,7 @@ fun DetailScreen(
                         isTv = isTv,
                         downloadedItem = epDl,
                         onClick = { onPlay(epArgs) },
+                        onShareClick = { shareEpisode(ep) },
                         onDownloadClick = {
                             if (epDl != null && File(epDl.filePath).exists() && File(epDl.filePath).length() > 1024L) {
                                 onPlay(epDl.toPlaybackArgs())
@@ -784,6 +859,7 @@ private fun EpisodeRow(
     isTv: Boolean,
     downloadedItem: OfflineDownloadItem?,
     onClick: () -> Unit,
+    onShareClick: () -> Unit,
     onDownloadClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -863,6 +939,14 @@ private fun EpisodeRow(
                     )
                 }
             }
+            Spacer(modifier = Modifier.width(6.dp))
+            TvIconButton(
+                icon = Icons.Default.Share,
+                contentDescription = "Bölümü paylaş",
+                onClick = onShareClick,
+                size = 36.dp,
+                iconSize = 18.dp
+            )
             if (!isTv) {
                 Spacer(modifier = Modifier.width(6.dp))
                 TvIconButton(

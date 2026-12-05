@@ -85,6 +85,7 @@ type TMDBSearchResult struct {
 	Overview      string   `json:"overview"`
 	Rating        float64  `json:"rating"`
 	Genres        []string `json:"genres"`
+	IsAdult       *bool    `json:"is_adult,omitempty"`
 }
 
 var (
@@ -339,6 +340,7 @@ func SearchTMDBUnified(ctx context.Context, query string) ([]TMDBSearchResult, e
 				BackdropPath string  `json:"backdrop_path"`
 				Overview     string  `json:"overview"`
 				VoteAverage  float64 `json:"vote_average"`
+				Adult        *bool   `json:"adult"`
 				GenreIDs     []int   `json:"genre_ids"`
 			} `json:"results"`
 		}
@@ -370,6 +372,7 @@ func SearchTMDBUnified(ctx context.Context, query string) ([]TMDBSearchResult, e
 					BackdropURL:   backdrop,
 					Overview:      r.Overview,
 					Rating:        r.VoteAverage,
+					IsAdult:       r.Adult,
 				})
 			}
 			mu.Lock()
@@ -393,6 +396,7 @@ func SearchTMDBUnified(ctx context.Context, query string) ([]TMDBSearchResult, e
 				BackdropPath  string   `json:"backdrop_path"`
 				Overview      string   `json:"overview"`
 				VoteAverage   float64  `json:"vote_average"`
+				Adult         *bool    `json:"adult"`
 				OriginCountry []string `json:"origin_country"`
 				GenreIDs      []int    `json:"genre_ids"`
 			} `json:"results"`
@@ -446,6 +450,7 @@ func SearchTMDBUnified(ctx context.Context, query string) ([]TMDBSearchResult, e
 					BackdropURL:   backdrop,
 					Overview:      r.Overview,
 					Rating:        r.VoteAverage,
+					IsAdult:       r.Adult,
 				})
 			}
 			mu.Lock()

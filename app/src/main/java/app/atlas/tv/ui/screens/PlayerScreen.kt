@@ -2,9 +2,11 @@ package app.atlas.tv.ui.screens
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.view.WindowManager
+import android.util.TypedValue
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -103,6 +105,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
@@ -157,6 +160,7 @@ fun PlayerScreen(
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
     val playbackPreferences by app.settings.playbackPreferencesFlow.collectAsState(initial = PlaybackPreferences())
+    val sourceReliability by app.settings.sourceReliabilityFlow.collectAsState(initial = emptyMap())
 
     var currentArgs by remember { mutableStateOf(initialArgs) }
     var reloadNonce by remember { mutableIntStateOf(0) }
@@ -757,6 +761,28 @@ fun PlayerScreen(
                 } else false
             }
     ) {
+        fun applyCaptionStyle(view: PlayerView) {
+            view.subtitleView?.apply {
+                setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 22f * playbackPreferences.captionScale)
+                setBottomPaddingFraction(playbackPreferences.captionBottomPadding)
+                val style = when (playbackPreferences.captionBackground) {
+                    "DARK" -> CaptionStyleCompat(
+                        AndroidColor.WHITE, 0xCC000000.toInt(), AndroidColor.TRANSPARENT,
+                        CaptionStyleCompat.EDGE_TYPE_NONE, AndroidColor.WHITE, null
+                    )
+                    "BOX" -> CaptionStyleCompat(
+                        AndroidColor.WHITE, AndroidColor.BLACK, AndroidColor.TRANSPARENT,
+                        CaptionStyleCompat.EDGE_TYPE_NONE, AndroidColor.WHITE, null
+                    )
+                    else -> CaptionStyleCompat(
+                        AndroidColor.WHITE, AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT,
+                        CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, AndroidColor.BLACK, null
+                    )
+                }
+                setStyle(style)
+            }
+        }
+
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -764,12 +790,14 @@ fun PlayerScreen(
                     useController = false
                     keepScreenOn = true
                     resizeMode = aspectMode.resizeMode
+                    applyCaptionStyle(this)
                 }
             },
             update = { pv ->
                 if (pv.resizeMode != aspectMode.resizeMode) {
                     pv.resizeMode = aspectMode.resizeMode
                 }
+                applyCaptionStyle(pv)
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -1292,6 +1320,31 @@ fun PlayerScreen(
             title = { Text("Kaynak & Ses Seç", color = Color.White) },
             text = {
                 LazyColumn(modifier = Modifier.height(300.dp)) {
+                    if (currentArgs.provider.isNotBlank()) {
+                        item {
+                            val providerKey = currentArgs.provider.trim().lowercase()
+                            val feedback = sourceReliability[providerKey]
+                            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                                Text(
+                                    "Kaynak geri bildirimi${feedback?.let { " • ${it.working} çalıştı / ${it.problems} sorun" }.orEmpty()}",
+                                    color = AtlasColors.TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                                    TvPillButton(
+                                        text = "Çalıştı",
+                                        primary = true,
+                                        onClick = { scope.launch { app.settings.recordSourceFeedback(providerKey, working = true) } }
+                                    )
+                                    TvPillButton(
+                                        text = "Sorunlu",
+                                        primary = false,
+                                        onClick = { scope.launch { app.settings.recordSourceFeedback(providerKey, working = false) } }
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (audioTracks.size > 1) {
                         item {
                             Text("Yayın Ses Kanalları", color = AtlasColors.Sky, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -1355,7 +1408,9 @@ fun PlayerScreen(
                             items(availableLiveSources) { src ->
                                 val statusDot = if (src.alive) "● Aktif" else "○ Çevrimdışı"
                                 val q = src.quality.ifBlank { "HD" }
-                                val label = "${src.name} • $q • $statusDot"
+                                val stats = sourceReliability[src.name.trim().lowercase()]
+                                val feedbackLabel = stats?.let { " • 👍${it.working} / ⚠${it.problems}" }.orEmpty()
+                                val label = "${src.name} • $q • $statusDot$feedbackLabel"
                                 val selected = currentArgs.provider.equals(src.name, ignoreCase = true)
                                 TvDialogOptionRow(
                                     text = label,
@@ -1376,8 +1431,10 @@ fun PlayerScreen(
                         }
                     } else {
                         items(availableSources) { src ->
+                            val stats = sourceReliability[src.providerId.trim().lowercase()]
+                            val feedbackLabel = stats?.let { " • 👍${it.working} / ⚠${it.problems}" }.orEmpty()
                             val label = "${src.providerName} • ${src.quality.ifBlank { "HD" }}" +
-                                (if (src.audioLabel.isNotBlank()) " • ${src.audioLabel}" else "")
+                                (if (src.audioLabel.isNotBlank()) " • ${src.audioLabel}" else "") + feedbackLabel
                             TvDialogOptionRow(
                                 text = label,
                                 selected = currentArgs.provider == src.providerId && currentArgs.audio == src.audioType,
