@@ -181,19 +181,34 @@ fun MediaCarousel(
     title: String,
     items: List<MediaItemSummary>,
     onItemClick: (MediaItemSummary) -> Unit,
-    isTv: Boolean = false
+    isTv: Boolean = false,
+    onSeeAllClick: (() -> Unit)? = null
 ) {
     if (items.isEmpty()) return
     val cardWidth = if (isTv) 158.dp else 128.dp
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = title,
-            color = AtlasColors.TextPrimary,
-            fontSize = if (isTv) 20.sp else 17.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 8.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                color = AtlasColors.TextPrimary,
+                fontSize = if (isTv) 20.sp else 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (onSeeAllClick != null) {
+                TvChip(
+                    label = "Tümünü Gör ›",
+                    selected = false,
+                    onClick = onSeeAllClick
+                )
+            }
+        }
         LazyRow(
             contentPadding = PaddingValues(horizontal = if (isTv) 18.dp else 12.dp),
             horizontalArrangement = Arrangement.spacedBy(if (isTv) 10.dp else 8.dp)

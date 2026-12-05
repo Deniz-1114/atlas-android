@@ -136,6 +136,10 @@ func (h *Handler) HandleAPI(w http.ResponseWriter, r *http.Request) {
 		h.handleTMDBDetails(w, r)
 	case path == "/tmdb/season" && r.Method == http.MethodGet:
 		h.handleTMDBSeason(w, r)
+	case path == "/tmdb/discover" && r.Method == http.MethodGet:
+		h.handleTMDBDiscover(w, r)
+	case path == "/tmdb/person" && r.Method == http.MethodGet:
+		h.handleTMDBPerson(w, r)
 	default:
 		http.Error(w, `{"error":"endpoint not found"}`, http.StatusNotFound)
 	}

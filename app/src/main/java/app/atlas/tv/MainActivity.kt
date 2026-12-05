@@ -1,9 +1,14 @@
 package app.atlas.tv
 
 import android.Manifest
+import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -51,10 +56,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +78,7 @@ import androidx.navigation.navArgument
 import app.atlas.tv.data.PlaybackArgs
 import app.atlas.tv.data.ServerMode
 import app.atlas.tv.service.AtlasServerService
+import app.atlas.tv.ui.screens.CatalogScreen
 import app.atlas.tv.ui.screens.DetailScreen
 import app.atlas.tv.ui.screens.HomeScreen
 import app.atlas.tv.ui.screens.LibraryScreen
@@ -103,13 +107,40 @@ private val TopTabs = listOf(
 
 class MainActivity : ComponentActivity() {
 
+    private var isInPipMode by mutableStateOf(false)
+    private var canAutoEnterPip = false
+    private var deepLinkTarget by mutableStateOf<Pair<String, Int>?>(null)
+
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ -> }
 
+    private fun extractDeepLink(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "atlas" && data.host == "open") {
+            val type = data.getQueryParameter("type")?.ifBlank { "movie" } ?: "movie"
+            val id = data.getQueryParameter("id")?.toIntOrNull() ?: 0
+            if (id > 0) {
+                deepLinkTarget = type to id
+            }
+        }
+    }
+
+    private fun enterPipSafely() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isTvDevice(this)) {
+            runCatching {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                enterPictureInPictureMode(params)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        extractDeepLink(intent)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -125,6 +156,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             AtlasTheme {
                 AtlasRootApp(
+                    isInPipMode = isInPipMode,
+                    deepLinkTarget = deepLinkTarget,
+                    onConsumeDeepLink = { deepLinkTarget = null },
+                    onEnterPip = { enterPipSafely() },
+                    onCanAutoPipChanged = { allowed -> canAutoEnterPip = allowed },
                     onPlayerModeChanged = { inPlayer, isTv ->
                         val controller = WindowCompat.getInsetsController(window, window.decorView)
                         if (inPlayer) {
@@ -134,6 +170,7 @@ class MainActivity : ComponentActivity() {
                                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                             }
                         } else {
+                            canAutoEnterPip = false
                             controller.show(WindowInsetsCompat.Type.systemBars())
                             if (!isTv) {
                                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -144,10 +181,36 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractDeepLink(intent)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (canAutoEnterPip && !isInPipMode) {
+            enterPipSafely()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipMode = isInPictureInPictureMode
+    }
 }
 
 @Composable
 private fun AtlasRootApp(
+    isInPipMode: Boolean,
+    deepLinkTarget: Pair<String, Int>?,
+    onConsumeDeepLink: () -> Unit,
+    onEnterPip: () -> Unit,
+    onCanAutoPipChanged: (Boolean) -> Unit,
     onPlayerModeChanged: (Boolean, Boolean) -> Unit
 ) {
     val context = LocalContext.current
@@ -165,8 +228,29 @@ private fun AtlasRootApp(
         onPlayerModeChanged(isPlayer, isTv)
     }
 
+    LaunchedEffect(deepLinkTarget) {
+        val target = deepLinkTarget ?: return@LaunchedEffect
+        navController.navigate("detail/${target.first}/${target.second}")
+        onConsumeDeepLink()
+    }
+
     fun openDetails(type: String, id: Int) {
         navController.navigate("detail/$type/$id")
+    }
+
+    fun openCatalog(title: String, category: String, mediaType: String, genreId: Int) {
+        val params = buildList {
+            add("title=${Uri.encode(title.ifBlank { "Keşfet" })}")
+            if (category.isNotBlank()) add("category=${Uri.encode(category)}")
+            if (mediaType.isNotBlank()) add("type=${Uri.encode(mediaType)}")
+            if (genreId > 0) add("genreId=$genreId")
+        }.joinToString("&")
+        navController.navigate("catalog/discover?$params")
+    }
+
+    fun openPerson(personId: Int, name: String) {
+        val params = "title=${Uri.encode(name.ifBlank { "Oyuncu" })}&personId=$personId"
+        navController.navigate("catalog/person?$params")
     }
 
     fun startPlayback(args: PlaybackArgs, queue: List<PlaybackArgs> = emptyList()) {
@@ -203,12 +287,17 @@ private fun AtlasRootApp(
                 AtlasNavHost(
                     navController = navController,
                     isTv = true,
+                    isInPipMode = isInPipMode,
                     pendingPlayback = pendingPlayback,
                     pendingLiveQueue = pendingLiveQueue,
                     onOpenDetails = { openDetails(it.type, it.id) },
+                    onOpenCatalog = ::openCatalog,
+                    onOpenPerson = ::openPerson,
                     onPlayNow = { args -> startPlayback(args) },
                     onPlayLive = { args, queue -> startPlayback(args, queue) },
-                    onOpenSettings = { selectTab("settings") }
+                    onOpenSettings = { selectTab("settings") },
+                    onEnterPip = onEnterPip,
+                    onCanAutoPipChanged = onCanAutoPipChanged
                 )
             }
         }
@@ -216,7 +305,7 @@ private fun AtlasRootApp(
         Scaffold(
             containerColor = AtlasColors.Background,
             bottomBar = {
-                if (isTopTab) {
+                if (isTopTab && !isInPipMode) {
                     NavigationBar(
                         containerColor = AtlasColors.Surface,
                         contentColor = Color.White
@@ -244,17 +333,22 @@ private fun AtlasRootApp(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .let { m -> if (isPlayer) m else m.padding(innerPadding) }
+                    .let { m -> if (isPlayer || isInPipMode) m else m.padding(innerPadding) }
             ) {
                 AtlasNavHost(
                     navController = navController,
                     isTv = false,
+                    isInPipMode = isInPipMode,
                     pendingPlayback = pendingPlayback,
                     pendingLiveQueue = pendingLiveQueue,
                     onOpenDetails = { openDetails(it.type, it.id) },
+                    onOpenCatalog = ::openCatalog,
+                    onOpenPerson = ::openPerson,
                     onPlayNow = { args -> startPlayback(args) },
                     onPlayLive = { args, queue -> startPlayback(args, queue) },
-                    onOpenSettings = { selectTab("settings") }
+                    onOpenSettings = { selectTab("settings") },
+                    onEnterPip = onEnterPip,
+                    onCanAutoPipChanged = onCanAutoPipChanged
                 )
             }
         }
@@ -350,12 +444,17 @@ private fun TvSideRail(
 private fun AtlasNavHost(
     navController: androidx.navigation.NavHostController,
     isTv: Boolean,
+    isInPipMode: Boolean,
     pendingPlayback: PlaybackArgs?,
     pendingLiveQueue: List<PlaybackArgs>,
     onOpenDetails: (app.atlas.tv.data.MediaItemSummary) -> Unit,
+    onOpenCatalog: (title: String, category: String, mediaType: String, genreId: Int) -> Unit,
+    onOpenPerson: (personId: Int, name: String) -> Unit,
     onPlayNow: (PlaybackArgs) -> Unit,
     onPlayLive: (PlaybackArgs, List<PlaybackArgs>) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onEnterPip: () -> Unit,
+    onCanAutoPipChanged: (Boolean) -> Unit
 ) {
     NavHost(
         navController = navController,
@@ -370,7 +469,8 @@ private fun AtlasNavHost(
                 isTv = isTv,
                 onOpenDetails = onOpenDetails,
                 onPlayNow = onPlayNow,
-                onOpenSettings = onOpenSettings
+                onOpenSettings = onOpenSettings,
+                onOpenCatalog = onOpenCatalog
             )
         }
         composable("search") {
@@ -388,11 +488,41 @@ private fun AtlasNavHost(
         composable("library") {
             LibraryScreen(
                 isTv = isTv,
-                onOpenDetails = onOpenDetails
+                onOpenDetails = onOpenDetails,
+                onPlayOffline = onPlayNow
             )
         }
         composable("settings") {
             SettingsScreen(isTv = isTv)
+        }
+        composable(
+            route = "catalog/{mode}?title={title}&category={category}&type={type}&genreId={genreId}&personId={personId}",
+            arguments = listOf(
+                navArgument("mode") { type = NavType.StringType },
+                navArgument("title") { type = NavType.StringType; defaultValue = "Keşfet" },
+                navArgument("category") { type = NavType.StringType; defaultValue = "" },
+                navArgument("type") { type = NavType.StringType; defaultValue = "" },
+                navArgument("genreId") { type = NavType.IntType; defaultValue = 0 },
+                navArgument("personId") { type = NavType.IntType; defaultValue = 0 }
+            )
+        ) { entry ->
+            val mode = entry.arguments?.getString("mode") ?: "discover"
+            val title = entry.arguments?.getString("title") ?: "Keşfet"
+            val category = entry.arguments?.getString("category") ?: ""
+            val type = entry.arguments?.getString("type") ?: ""
+            val genreId = entry.arguments?.getInt("genreId") ?: 0
+            val personId = entry.arguments?.getInt("personId") ?: 0
+            CatalogScreen(
+                mode = mode,
+                title = title,
+                category = category,
+                initialMediaType = type,
+                genreId = genreId,
+                personId = personId,
+                isTv = isTv,
+                onBack = { navController.popBackStack() },
+                onOpenDetails = onOpenDetails
+            )
         }
         composable(
             route = "detail/{type}/{id}",
@@ -409,7 +539,8 @@ private fun AtlasNavHost(
                 isTv = isTv,
                 onBack = { navController.popBackStack() },
                 onOpenDetails = onOpenDetails,
-                onPlay = onPlayNow
+                onPlay = onPlayNow,
+                onOpenPerson = onOpenPerson
             )
         }
         composable("player") {
@@ -419,6 +550,9 @@ private fun AtlasNavHost(
                     initialArgs = args,
                     liveChannelQueue = pendingLiveQueue,
                     isTv = isTv,
+                    isInPipMode = isInPipMode,
+                    onEnterPip = onEnterPip,
+                    onPlaybackStateForPip = { playing -> onCanAutoPipChanged(!isTv && playing) },
                     onBack = { navController.popBackStack() }
                 )
             }

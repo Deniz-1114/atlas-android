@@ -270,6 +270,25 @@ class AtlasRepository(private val settings: SettingsStore) {
         res.episodes
     }
 
+    suspend fun discoverCatalog(
+        category: String = "",
+        mediaType: String = "",
+        genreId: Int = 0,
+        page: Int = 1
+    ): List<MediaItemSummary> = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val u = "$base/api/tmdb/discover?category=${Uri.encode(category)}&type=${Uri.encode(mediaType)}&genre_id=$genreId&page=$page"
+        val res: DiscoverCatalogResponse = getJson(u)
+        res.items
+    }
+
+    suspend fun getPersonCredits(personId: Int): List<MediaItemSummary> = withContext(Dispatchers.IO) {
+        if (personId <= 0) return@withContext emptyList()
+        val base = baseUrl()
+        val res: PersonCreditsResponse = getJson("$base/api/tmdb/person?id=$personId")
+        res.items
+    }
+
     suspend fun search(query: String): List<MediaItemSummary> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         val base = baseUrl()

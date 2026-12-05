@@ -59,6 +59,15 @@ data class TMDBEpisode(
         else ""
 }
 
+@Immutable
+@Serializable
+data class CastMember(
+    val id: Int = 0,
+    val name: String = "",
+    val character: String = "",
+    @SerialName("profile_url") val profileUrl: String = ""
+)
+
 @Serializable
 data class TMDBFullDetails(
     val id: Int = 0,
@@ -73,9 +82,23 @@ data class TMDBFullDetails(
     @SerialName("backdrop_url") val backdropUrl: String = "",
     val genres: List<String> = emptyList(),
     @SerialName("trailer_key") val trailerKey: String = "",
+    val director: String = "",
+    val cast: List<CastMember> = emptyList(),
     val seasons: List<TMDBSeason> = emptyList(),
     val episodes: List<TMDBEpisode> = emptyList(),
     val recommendations: List<MediaItemSummary> = emptyList()
+)
+
+@Serializable
+data class DiscoverCatalogResponse(
+    val page: Int = 1,
+    val items: List<MediaItemSummary> = emptyList()
+)
+
+@Serializable
+data class PersonCreditsResponse(
+    @SerialName("person_id") val personId: Int = 0,
+    val items: List<MediaItemSummary> = emptyList()
 )
 
 @Serializable
@@ -230,7 +253,8 @@ data class PlaybackArgs(
     val audio: String = "",
     val quality: String = "",
     val posterUrl: String = "",
-    val backdropUrl: String = ""
+    val backdropUrl: String = "",
+    val localFilePath: String = ""
 ) {
     fun resumeKey(): String = if (isLive) "" else "$mediaType:$tmdbId:s${season}e${episode}"
 }
@@ -300,3 +324,40 @@ data class DiscoveredServer(
     val url: String,
     val health: ServerHealth
 )
+
+@Immutable
+@Serializable
+data class UserProfile(
+    val id: String = "default",
+    val name: String = "Ana Profil"
+)
+
+@Immutable
+@Serializable
+data class OfflineDownloadItem(
+    val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val mediaType: String = "movie",
+    val tmdbId: Int = 0,
+    val season: Int = 1,
+    val episode: Int = 1,
+    val posterUrl: String = "",
+    val backdropUrl: String = "",
+    val filePath: String = "",
+    val downloadId: Long = -1L,
+    val createdAtMs: Long = 0L
+) {
+    fun toPlaybackArgs(): PlaybackArgs = PlaybackArgs(
+        title = title,
+        subtitle = subtitle,
+        isLive = false,
+        mediaType = mediaType,
+        tmdbId = tmdbId,
+        season = season,
+        episode = episode,
+        posterUrl = posterUrl,
+        backdropUrl = backdropUrl,
+        localFilePath = filePath
+    )
+}

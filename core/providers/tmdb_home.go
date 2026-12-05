@@ -21,7 +21,15 @@ type TMDBHomeResponse struct {
 	TopRatedSeries []TMDBSearchResult `json:"top_rated_series"`
 }
 
-// TMDBFullDetails holds extended metadata, seasons/episodes, trailer, and TMDB recommendations.
+// TMDBCastMember holds a cast member returned by TMDB credits.
+type TMDBCastMember struct {
+	ID         int    `json:"id"`
+	Name       string `json:"name"`
+	Character  string `json:"character"`
+	ProfileURL string `json:"profile_url"`
+}
+
+// TMDBFullDetails holds extended metadata, seasons/episodes, trailer, cast, and TMDB recommendations.
 type TMDBFullDetails struct {
 	ID              int                `json:"id"`
 	Type            string             `json:"type"`
@@ -35,6 +43,8 @@ type TMDBFullDetails struct {
 	BackdropURL     string             `json:"backdrop_url"`
 	Genres          []string           `json:"genres"`
 	TrailerKey      string             `json:"trailer_key,omitempty"`
+	Director        string             `json:"director,omitempty"`
+	Cast            []TMDBCastMember   `json:"cast,omitempty"`
 	Seasons         []TMDBSeason       `json:"seasons,omitempty"`
 	FirstEpisodes   []TMDBEpisode      `json:"episodes,omitempty"`
 	Recommendations []TMDBSearchResult `json:"recommendations"`
@@ -310,7 +320,7 @@ func GetTMDBDetails(ctx context.Context, mediaType string, tmdbID int) (*TMDBFul
 	}
 
 	u := fmt.Sprintf(
-		"https://api.themoviedb.org/3/%s/%d?api_key=%s&language=tr-TR&append_to_response=recommendations,similar,videos",
+		"https://api.themoviedb.org/3/%s/%d?api_key=%s&language=tr-TR&append_to_response=recommendations,similar,videos,credits",
 		endpoint, tmdbID, config.DefaultTMDBAPIKey,
 	)
 
@@ -339,6 +349,18 @@ func GetTMDBDetails(ctx context.Context, mediaType string, tmdbID int) (*TMDBFul
 				Official bool   `json:"official"`
 			} `json:"results"`
 		} `json:"videos"`
+		Credits struct {
+			Cast []struct {
+				ID          int    `json:"id"`
+				Name        string `json:"name"`
+				Character   string `json:"character"`
+				ProfilePath string `json:"profile_path"`
+			} `json:"cast"`
+			Crew []struct {
+				Name string `json:"name"`
+				Job  string `json:"job"`
+			} `json:"crew"`
+		} `json:"credits"`
 		Recommendations struct {
 			Results []tmdbRawListItem `json:"results"`
 		} `json:"recommendations"`
@@ -447,6 +469,35 @@ func GetTMDBDetails(ctx context.Context, mediaType string, tmdbID int) (*TMDBFul
 		backdrop = "https://image.tmdb.org/t/p/w1280" + raw.BackdropPath
 	}
 
+	director := ""
+	for _, c := range raw.Credits.Crew {
+		if strings.EqualFold(c.Job, "Director") && c.Name != "" {
+			director = c.Name
+			break
+		}
+	}
+	castLimit := 16
+	if len(raw.Credits.Cast) < castLimit {
+		castLimit = len(raw.Credits.Cast)
+	}
+	cast := make([]TMDBCastMember, 0, castLimit)
+	for i := 0; i < castLimit; i++ {
+		cm := raw.Credits.Cast[i]
+		if cm.Name == "" {
+			continue
+		}
+		prof := ""
+		if cm.ProfilePath != "" {
+			prof = "https://image.tmdb.org/t/p/w185" + cm.ProfilePath
+		}
+		cast = append(cast, TMDBCastMember{
+			ID:         cm.ID,
+			Name:       cm.Name,
+			Character:  cm.Character,
+			ProfileURL: prof,
+		})
+	}
+
 	det := &TMDBFullDetails{
 		ID:              raw.ID,
 		Type:            mType,
@@ -460,6 +511,8 @@ func GetTMDBDetails(ctx context.Context, mediaType string, tmdbID int) (*TMDBFul
 		BackdropURL:     backdrop,
 		Genres:          genres,
 		TrailerKey:      trailerKey,
+		Director:        director,
+		Cast:            cast,
 		Seasons:         filteredSeasons,
 		FirstEpisodes:   firstEps,
 		Recommendations: recs,
@@ -473,4 +526,106 @@ func GetTMDBDetails(ctx context.Context, mediaType string, tmdbID int) (*TMDBFul
 	tmdbHomeMu.Unlock()
 
 	return det, nil
+}
+
+// DiscoverTMDBCatalog returns a paginated list of TMDB titles for category carousels or genre discovery.
+func DiscoverTMDBCatalog(ctx context.Context, category, mediaType string, genreID, page int) []TMDBSearchResult {
+	if page <= 0 {
+		page = 1
+	}
+	if genreID > 0 {
+		if strings.EqualFold(mediaType, "series") || strings.EqualFold(mediaType, "tv") {
+			tvGenre := genreID
+			if genreID == 28 {
+				tvGenre = 10759
+			} else if genreID == 878 {
+				tvGenre = 10765
+			}
+			return fetchTMDBList(ctx, fmt.Sprintf("/discover/tv?with_genres=%d&sort_by=popularity.desc&page=%d", tvGenre, page), "series")
+		}
+		if strings.EqualFold(mediaType, "movie") {
+			return fetchTMDBList(ctx, fmt.Sprintf("/discover/movie?with_genres=%d&sort_by=popularity.desc&page=%d", genreID, page), "movie")
+		}
+		var wg sync.WaitGroup
+		var movies, series []TMDBSearchResult
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			movies = fetchTMDBList(ctx, fmt.Sprintf("/discover/movie?with_genres=%d&sort_by=popularity.desc&page=%d", genreID, page), "movie")
+		}()
+		go func() {
+			defer wg.Done()
+			tvGenre := genreID
+			if genreID == 28 {
+				tvGenre = 10759
+			} else if genreID == 878 {
+				tvGenre = 10765
+			}
+			series = fetchTMDBList(ctx, fmt.Sprintf("/discover/tv?with_genres=%d&sort_by=popularity.desc&page=%d", tvGenre, page), "series")
+		}()
+		wg.Wait()
+		out := make([]TMDBSearchResult, 0, len(movies)+len(series))
+		maxLen := len(movies)
+		if len(series) > maxLen {
+			maxLen = len(series)
+		}
+		for i := 0; i < maxLen; i++ {
+			if i < len(movies) {
+				out = append(out, movies[i])
+			}
+			if i < len(series) {
+				out = append(out, series[i])
+			}
+		}
+		return out
+	}
+
+	switch strings.ToLower(strings.TrimSpace(category)) {
+	case "trending":
+		return fetchTMDBList(ctx, fmt.Sprintf("/trending/all/week?page=%d", page), "")
+	case "popular_movies":
+		return fetchTMDBList(ctx, fmt.Sprintf("/movie/popular?page=%d", page), "movie")
+	case "popular_series":
+		return fetchTMDBList(ctx, fmt.Sprintf("/tv/popular?page=%d", page), "series")
+	case "popular_anime":
+		return fetchTMDBList(ctx, fmt.Sprintf("/discover/tv?with_genres=16&with_original_language=ja&sort_by=popularity.desc&page=%d", page), "anime")
+	case "top_rated_movies":
+		return fetchTMDBList(ctx, fmt.Sprintf("/movie/top_rated?page=%d", page), "movie")
+	case "top_rated_series":
+		return fetchTMDBList(ctx, fmt.Sprintf("/tv/top_rated?page=%d", page), "series")
+	default:
+		return fetchTMDBList(ctx, fmt.Sprintf("/trending/all/week?page=%d", page), "")
+	}
+}
+
+// GetTMDBPersonCredits fetches movies and TV credits for an actor or director.
+func GetTMDBPersonCredits(ctx context.Context, personID int) ([]TMDBSearchResult, error) {
+	if personID <= 0 {
+		return nil, fmt.Errorf("invalid person_id")
+	}
+	u := fmt.Sprintf(
+		"https://api.themoviedb.org/3/person/%d/combined_credits?api_key=%s&language=tr-TR",
+		personID, config.DefaultTMDBAPIKey,
+	)
+	var raw struct {
+		Cast []tmdbRawListItem `json:"cast"`
+	}
+	if err := FetchJSON(ctx, u, nil, &raw); err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, len(raw.Cast))
+	out := make([]TMDBSearchResult, 0, len(raw.Cast))
+	for _, item := range raw.Cast {
+		if sr, ok := item.toSearchResult(""); ok && sr.PosterURL != "" {
+			k := fmt.Sprintf("%s:%d", sr.Type, sr.ID)
+			if _, dup := seen[k]; !dup {
+				seen[k] = struct{}{}
+				out = append(out, sr)
+			}
+		}
+		if len(out) >= 40 {
+			break
+		}
+	}
+	return out, nil
 }

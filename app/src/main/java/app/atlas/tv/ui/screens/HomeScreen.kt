@@ -1,6 +1,5 @@
 package app.atlas.tv.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,18 +16,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,31 +47,61 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
 import app.atlas.tv.R
+import app.atlas.tv.data.AtlasSettings
 import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.data.PlaybackArgs
 import app.atlas.tv.data.ServerMode
 import app.atlas.tv.data.TMDBHomeResponse
-import app.atlas.tv.data.AtlasSettings
+import app.atlas.tv.data.UserProfile
 import app.atlas.tv.ui.components.ContinueWatchingCarousel
 import app.atlas.tv.ui.components.HeroBanner
 import app.atlas.tv.ui.components.MediaCarousel
 import app.atlas.tv.ui.components.TvChip
+import app.atlas.tv.ui.components.TvDialogOptionRow
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+private val TMDB_GENRE_IDS = mapOf(
+    "Aksiyon" to 28,
+    "Macera" to 12,
+    "Aksiyon ve Macera" to 28,
+    "Animasyon" to 16,
+    "Komedi" to 35,
+    "Suç" to 80,
+    "Belgesel" to 99,
+    "Dram" to 18,
+    "Aile" to 10751,
+    "Fantastik" to 14,
+    "Bilim Kurgu & Fantazi" to 878,
+    "Tarih" to 36,
+    "Korku" to 27,
+    "Müzik" to 10402,
+    "Gizem" to 9648,
+    "Romantik" to 10749,
+    "Bilim Kurgu" to 878,
+    "Bilim-Kurgu" to 878,
+    "Gerilim" to 53,
+    "Savaş" to 10752,
+    "Vahşi Batı" to 37
+)
+
 @Composable
 fun HomeScreen(
     isTv: Boolean,
     onOpenDetails: (MediaItemSummary) -> Unit,
     onPlayNow: (PlaybackArgs) -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenCatalog: (title: String, category: String, mediaType: String, genreId: Int) -> Unit
 ) {
     val app = AtlasApp.instance
     val settings by app.settings.settingsFlow.collectAsState(initial = AtlasSettings())
     val continueWatching by app.settings.continueWatchingFlow.collectAsState(initial = emptyList())
+    val profiles by app.settings.profilesFlow.collectAsState(initial = listOf(UserProfile()))
+    val activeProfileId by app.settings.activeProfileIdFlow.collectAsState(initial = "default")
+    val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
     val scope = rememberCoroutineScope()
 
     var homeData by remember { mutableStateOf<TMDBHomeResponse?>(null) }
@@ -81,6 +109,8 @@ fun HomeScreen(
     var selectedGenre by remember { mutableStateOf("Tümü") }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var newProfileName by remember { mutableStateOf("") }
     val heroPlayFocus = remember { FocusRequester() }
 
     suspend fun loadData(withStartupRetry: Boolean) {
@@ -128,7 +158,10 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 if (!isTv) {
                     Image(
                         painter = painterResource(id = R.drawable.atlas_logo),
@@ -136,7 +169,6 @@ fun HomeScreen(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.size(26.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "ATLAS",
                         color = Color.White,
@@ -144,7 +176,6 @@ fun HomeScreen(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 2.sp
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
                 }
                 val modeLabel = if (settings.serverMode == ServerMode.ON_DEVICE) {
                     "Cihaz İçi :${settings.localPort}"
@@ -160,13 +191,25 @@ fun HomeScreen(
                 )
             }
 
-            TvIconButton(
-                icon = Icons.Default.Refresh,
-                contentDescription = "Yenile",
-                onClick = { scope.launch { loadData(withStartupRetry = false) } },
-                size = 38.dp,
-                iconSize = 18.dp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TvPillButton(
+                    text = activeProfile.name,
+                    icon = Icons.Default.Person,
+                    primary = false,
+                    onClick = { showProfileDialog = true },
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                )
+                TvIconButton(
+                    icon = Icons.Default.Refresh,
+                    contentDescription = "Yenile",
+                    onClick = { scope.launch { loadData(withStartupRetry = false) } },
+                    size = 38.dp,
+                    iconSize = 18.dp
+                )
+            }
         }
 
         if (loading && homeData == null) {
@@ -287,18 +330,44 @@ fun HomeScreen(
                     item(key = "genre_all", contentType = "carousel") {
                         val movies = genreMatches.filter { it.type == "movie" }
                         val series = genreMatches.filter { it.type != "movie" }
+                        val mappedGenreId = TMDB_GENRE_IDS.entries
+                            .firstOrNull { it.key.equals(selectedGenre, ignoreCase = true) }?.value ?: 28
                         Column {
                             if (movies.isNotEmpty()) {
-                                MediaCarousel("$selectedGenre Filmleri", movies, onOpenDetails, isTv)
+                                MediaCarousel(
+                                    title = "$selectedGenre Filmleri",
+                                    items = movies,
+                                    onItemClick = onOpenDetails,
+                                    isTv = isTv,
+                                    onSeeAllClick = {
+                                        onOpenCatalog("$selectedGenre Filmleri", "", "movie", mappedGenreId)
+                                    }
+                                )
                             }
                             if (series.isNotEmpty()) {
-                                MediaCarousel("$selectedGenre Dizileri & Animeler", series, onOpenDetails, isTv)
+                                MediaCarousel(
+                                    title = "$selectedGenre Dizileri & Animeler",
+                                    items = series,
+                                    onItemClick = onOpenDetails,
+                                    isTv = isTv,
+                                    onSeeAllClick = {
+                                        onOpenCatalog("$selectedGenre Dizileri", "", "series", mappedGenreId)
+                                    }
+                                )
                             }
-                            if (genreMatches.isEmpty()) {
-                                Text(
-                                    text = "Bu türde öne çıkan içerik bulunamadı.",
-                                    color = AtlasColors.TextSecondary,
-                                    modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 16.dp)
+                            Box(
+                                modifier = Modifier.padding(
+                                    horizontal = if (isTv) 22.dp else 16.dp,
+                                    vertical = 8.dp
+                                )
+                            ) {
+                                TvPillButton(
+                                    text = "Tüm $selectedGenre İçeriklerini Keşfet",
+                                    icon = Icons.Default.Explore,
+                                    primary = true,
+                                    onClick = {
+                                        onOpenCatalog("$selectedGenre Keşfet", "", "", mappedGenreId)
+                                    }
                                 )
                             }
                         }
@@ -322,25 +391,119 @@ fun HomeScreen(
                         }
                     }
                     item(key = "trending", contentType = "carousel") {
-                        MediaCarousel("Haftanın Trendleri", data.trending, onOpenDetails, isTv)
+                        MediaCarousel(
+                            title = "Haftanın Trendleri",
+                            items = data.trending,
+                            onItemClick = onOpenDetails,
+                            isTv = isTv,
+                            onSeeAllClick = { onOpenCatalog("Haftanın Trendleri", "trending", "", 0) }
+                        )
                     }
                     item(key = "pop_movies", contentType = "carousel") {
-                        MediaCarousel("Popüler Filmler", data.popularMovies, onOpenDetails, isTv)
+                        MediaCarousel(
+                            title = "Popüler Filmler",
+                            items = data.popularMovies,
+                            onItemClick = onOpenDetails,
+                            isTv = isTv,
+                            onSeeAllClick = { onOpenCatalog("Popüler Filmler", "popular_movies", "movie", 0) }
+                        )
                     }
                     item(key = "pop_series", contentType = "carousel") {
-                        MediaCarousel("Popüler Diziler", data.popularSeries, onOpenDetails, isTv)
+                        MediaCarousel(
+                            title = "Popüler Diziler",
+                            items = data.popularSeries,
+                            onItemClick = onOpenDetails,
+                            isTv = isTv,
+                            onSeeAllClick = { onOpenCatalog("Popüler Diziler", "popular_series", "series", 0) }
+                        )
                     }
                     item(key = "pop_anime", contentType = "carousel") {
-                        MediaCarousel("Popüler Animeler", data.popularAnime, onOpenDetails, isTv)
+                        MediaCarousel(
+                            title = "Popüler Animeler",
+                            items = data.popularAnime,
+                            onItemClick = onOpenDetails,
+                            isTv = isTv,
+                            onSeeAllClick = { onOpenCatalog("Popüler Animeler", "popular_anime", "anime", 0) }
+                        )
                     }
                     item(key = "top_movies", contentType = "carousel") {
-                        MediaCarousel("En Yüksek Puanlı Filmler", data.topRatedMovies, onOpenDetails, isTv)
+                        MediaCarousel(
+                            title = "En Yüksek Puanlı Filmler",
+                            items = data.topRatedMovies,
+                            onItemClick = onOpenDetails,
+                            isTv = isTv,
+                            onSeeAllClick = { onOpenCatalog("En Yüksek Puanlı Filmler", "top_rated_movies", "movie", 0) }
+                        )
                     }
                     item(key = "top_series", contentType = "carousel") {
-                        MediaCarousel("En Yüksek Puanlı Diziler", data.topRatedSeries, onOpenDetails, isTv)
+                        MediaCarousel(
+                            title = "En Yüksek Puanlı Diziler",
+                            items = data.topRatedSeries,
+                            onItemClick = onOpenDetails,
+                            isTv = isTv,
+                            onSeeAllClick = { onOpenCatalog("En Yüksek Puanlı Diziler", "top_rated_series", "series", 0) }
+                        )
                     }
                 }
             }
         }
+    }
+
+    if (showProfileDialog) {
+        AlertDialog(
+            onDismissRequest = { showProfileDialog = false },
+            containerColor = AtlasColors.Surface,
+            title = { Text("Profil Seç", color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    profiles.forEach { prof ->
+                        TvDialogOptionRow(
+                            text = prof.name,
+                            selected = prof.id == activeProfile.id,
+                            onClick = {
+                                scope.launch {
+                                    app.settings.selectProfile(prof.id)
+                                    showProfileDialog = false
+                                }
+                            }
+                        )
+                    }
+                    if (profiles.size < 6) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        OutlinedTextField(
+                            value = newProfileName,
+                            onValueChange = { newProfileName = it },
+                            label = { Text("Yeni Profil Adı") },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = AtlasColors.Accent,
+                                unfocusedBorderColor = AtlasColors.CardBorder,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        TvPillButton(
+                            text = "Profil Oluştur",
+                            primary = true,
+                            enabled = newProfileName.trim().isNotEmpty(),
+                            onClick = {
+                                val name = newProfileName.trim()
+                                if (name.isNotEmpty()) {
+                                    scope.launch {
+                                        app.settings.addProfile(name)
+                                        newProfileName = ""
+                                        showProfileDialog = false
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TvPillButton(text = "Kapat", onClick = { showProfileDialog = false })
+            }
+        )
     }
 }

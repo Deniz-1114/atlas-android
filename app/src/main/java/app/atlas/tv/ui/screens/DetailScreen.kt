@@ -1,7 +1,10 @@
 package app.atlas.tv.ui.screens
 
+import android.app.DownloadManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Environment
 import android.widget.Toast
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -26,13 +29,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -40,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,12 +66,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
+import app.atlas.tv.data.CastMember
 import app.atlas.tv.data.DiscoveredSource
 import app.atlas.tv.data.MediaItemSummary
+import app.atlas.tv.data.OfflineDownloadItem
 import app.atlas.tv.data.PlaybackArgs
 import app.atlas.tv.data.TMDBEpisode
 import app.atlas.tv.data.TMDBFullDetails
@@ -76,6 +87,7 @@ import app.atlas.tv.ui.theme.mediaTypeLabel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import kotlinx.coroutines.launch
+import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -85,11 +97,13 @@ fun DetailScreen(
     isTv: Boolean,
     onBack: () -> Unit,
     onOpenDetails: (MediaItemSummary) -> Unit,
-    onPlay: (PlaybackArgs) -> Unit
+    onPlay: (PlaybackArgs) -> Unit,
+    onOpenPerson: (personId: Int, name: String) -> Unit
 ) {
     val context = LocalContext.current
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
+    val offlineDownloads by app.settings.offlineDownloadsFlow.collectAsState(initial = emptyList())
 
     var details by remember { mutableStateOf<TMDBFullDetails?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -130,7 +144,6 @@ fun DetailScreen(
             resumeMs = app.settings.getResumePosition("${det.type}:${det.id}:s1e1")
             loading = false
 
-            // Pre-warm /api/sources in the background
             loadingSources = true
             val found = runCatching {
                 app.repository.discoverSources(
@@ -150,6 +163,62 @@ fun DetailScreen(
             loading = false
             loadingSources = false
             errorMsg = e.message ?: "Detaylar yüklenemedi"
+        }
+    }
+
+    fun startOfflineDownload(args: PlaybackArgs) {
+        scope.launch {
+            runCatching {
+                val base = app.repository.baseUrl()
+                val streamUrl = app.repository.buildStreamUrl(base, args)
+                val probe = runCatching { app.repository.probeStream(streamUrl) }.getOrNull()
+                if (probe?.mimeType == "application/x-mpegURL") {
+                    Toast.makeText(
+                        context,
+                        "HLS canlı/parçalı yayın doğrudan indirilemiyor. Farklı bir MP4/MKV kaynağı deneyin.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                val targetUrl = probe?.finalUrl?.ifBlank { streamUrl } ?: streamUrl
+                val safeTitle = args.title.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(32)
+                val ext = if (probe?.mimeType == "video/x-matroska") "mkv" else "mp4"
+                val fileName = "atlas_${safeTitle}_${args.tmdbId}_s${args.season}e${args.episode}.$ext"
+                val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+                val outFile = File(dir, fileName)
+                if (outFile.exists()) outFile.delete()
+
+                val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                val req = DownloadManager.Request(Uri.parse(targetUrl))
+                    .setTitle(args.title)
+                    .setDescription(args.subtitle.ifBlank { "Atlas Çevrimdışı İndirme" })
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationUri(Uri.fromFile(outFile))
+                    .setAllowedOverMetered(true)
+                    .setAllowedOverRoaming(false)
+
+                val dlId = dm.enqueue(req)
+                val itemId = args.resumeKey().ifBlank { "${args.mediaType}:${args.tmdbId}:s${args.season}e${args.episode}" }
+                app.settings.addOfflineDownload(
+                    OfflineDownloadItem(
+                        id = itemId,
+                        title = args.title,
+                        subtitle = args.subtitle,
+                        mediaType = args.mediaType,
+                        tmdbId = args.tmdbId,
+                        season = args.season,
+                        episode = args.episode,
+                        posterUrl = args.posterUrl,
+                        backdropUrl = args.backdropUrl,
+                        filePath = outFile.absolutePath,
+                        downloadId = dlId,
+                        createdAtMs = System.currentTimeMillis()
+                    )
+                )
+                Toast.makeText(context, "İndirme başlatıldı: ${args.title}", Toast.LENGTH_SHORT).show()
+            }.onFailure { err ->
+                Toast.makeText(context, "İndirme başlatılamadı: ${err.message}", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -264,6 +333,10 @@ fun DetailScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(det.genres.joinToString(" • "), color = AtlasColors.Sky, fontSize = 12.sp)
                     }
+                    if (det.director.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text("Yönetmen: ${det.director}", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -276,16 +349,6 @@ fun DetailScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    val resumeText = if (!isSeries && resumeMs > 10_000L) {
-                        val mins = (resumeMs / 60000L)
-                        val secs = (resumeMs / 1000L) % 60L
-                        String.format("Devam Et (%d:%02d)", mins, secs)
-                    } else if (isSeries) {
-                        "1. Bölümü İzle"
-                    } else {
-                        "İzle"
-                    }
-
                     val epNum = episodes.firstOrNull()?.episodeNumber ?: 1
                     val primaryPlayArgs = PlaybackArgs(
                         title = det.title,
@@ -302,6 +365,16 @@ fun DetailScreen(
                         posterUrl = det.posterUrl,
                         backdropUrl = det.backdropUrl
                     )
+
+                    val resumeText = if (!isSeries && resumeMs > 10_000L) {
+                        val mins = (resumeMs / 60000L)
+                        val secs = (resumeMs / 1000L) % 60L
+                        String.format("Devam Et (%d:%02d)", mins, secs)
+                    } else if (isSeries) {
+                        "1. Bölümü İzle"
+                    } else {
+                        "İzle"
+                    }
 
                     TvPillButton(
                         text = resumeText,
@@ -326,6 +399,27 @@ fun DetailScreen(
                             }
                         }
                     )
+
+                    if (!isTv && !isSeries) {
+                        val dlItem = offlineDownloads.firstOrNull { it.id == primaryPlayArgs.resumeKey() }
+                        val downloadedFileReady = dlItem != null && File(dlItem.filePath).exists() && File(dlItem.filePath).length() > 1024L
+                        TvPillButton(
+                            text = when {
+                                downloadedFileReady -> "Çevrimdışı İzle"
+                                dlItem != null -> "İndiriliyor..."
+                                else -> "İndir"
+                            },
+                            icon = if (dlItem != null) Icons.Default.DownloadDone else Icons.Default.Download,
+                            primary = false,
+                            onClick = {
+                                if (downloadedFileReady && dlItem != null) {
+                                    onPlay(dlItem.toPlaybackArgs())
+                                } else {
+                                    startOfflineDownload(primaryPlayArgs)
+                                }
+                            }
+                        )
+                    }
 
                     if (det.trailerKey.isNotBlank()) {
                         TvPillButton(
@@ -410,6 +504,34 @@ fun DetailScreen(
             }
         }
 
+        // Cast & Crew Row
+        if (det.cast.isNotEmpty()) {
+            item(key = "cast") {
+                Column(modifier = Modifier.padding(top = 18.dp)) {
+                    Text(
+                        text = "Oyuncular",
+                        color = Color.White,
+                        fontSize = if (isTv) 20.sp else 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = if (isTv) 22.dp else 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(det.cast, key = { "${it.id}:${it.name}" }) { member ->
+                            CastMemberCard(
+                                member = member,
+                                isTv = isTv,
+                                onClick = { onOpenPerson(member.id, member.name) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Seasons & Episodes
         if (isSeries && det.seasons.isNotEmpty()) {
             item(key = "seasons") {
@@ -446,27 +568,33 @@ fun DetailScreen(
                 }
             } else {
                 items(episodes, key = { "${it.seasonNumber}:${it.episodeNumber}" }) { ep ->
+                    val epArgs = PlaybackArgs(
+                        title = det.title,
+                        subtitle = "S${ep.seasonNumber} • E${ep.episodeNumber} — ${ep.name}",
+                        mediaType = det.type,
+                        tmdbId = det.id,
+                        originalTitle = det.originalTitle,
+                        year = det.year,
+                        season = ep.seasonNumber,
+                        episode = ep.episodeNumber,
+                        totalEpisodes = episodes.size.coerceAtLeast(1),
+                        provider = selectedSource?.providerId.orEmpty(),
+                        audio = selectedSource?.audioType.orEmpty(),
+                        posterUrl = det.posterUrl,
+                        backdropUrl = det.backdropUrl
+                    )
+                    val epDl = offlineDownloads.firstOrNull { it.id == epArgs.resumeKey() }
                     EpisodeRow(
                         episode = ep,
                         isTv = isTv,
-                        onClick = {
-                            onPlay(
-                                PlaybackArgs(
-                                    title = det.title,
-                                    subtitle = "S${ep.seasonNumber} • E${ep.episodeNumber} — ${ep.name}",
-                                    mediaType = det.type,
-                                    tmdbId = det.id,
-                                    originalTitle = det.originalTitle,
-                                    year = det.year,
-                                    season = ep.seasonNumber,
-                                    episode = ep.episodeNumber,
-                                    totalEpisodes = episodes.size.coerceAtLeast(1),
-                                    provider = selectedSource?.providerId.orEmpty(),
-                                    audio = selectedSource?.audioType.orEmpty(),
-                                    posterUrl = det.posterUrl,
-                                    backdropUrl = det.backdropUrl
-                                )
-                            )
+                        downloadedItem = epDl,
+                        onClick = { onPlay(epArgs) },
+                        onDownloadClick = {
+                            if (epDl != null && File(epDl.filePath).exists() && File(epDl.filePath).length() > 1024L) {
+                                onPlay(epDl.toPlaybackArgs())
+                            } else {
+                                startOfflineDownload(epArgs)
+                            }
                         }
                     )
                 }
@@ -489,10 +617,82 @@ fun DetailScreen(
 }
 
 @Composable
+private fun CastMemberCard(
+    member: CastMember,
+    isTv: Boolean,
+    onClick: () -> Unit
+) {
+    val context = LocalContext.current
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (focused) 1.05f else 1f,
+        animationSpec = tween(75),
+        label = "castScale"
+    )
+    val avatarSize = if (isTv) 86.dp else 74.dp
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(if (isTv) 104.dp else 90.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .focusable()
+            .padding(4.dp)
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = AtlasColors.SurfaceVariant,
+            border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
+            modifier = Modifier.size(avatarSize)
+        ) {
+            if (member.profileUrl.isNotBlank()) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(member.profileUrl).size(200, 200).build(),
+                    contentDescription = member.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(Icons.Default.Person, contentDescription = null, tint = AtlasColors.TextSecondary)
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = member.name,
+            color = if (focused) Color.White else AtlasColors.TextPrimary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (member.character.isNotBlank()) {
+            Text(
+                text = member.character,
+                color = AtlasColors.TextSecondary,
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun EpisodeRow(
     episode: TMDBEpisode,
     isTv: Boolean,
-    onClick: () -> Unit
+    downloadedItem: OfflineDownloadItem?,
+    onClick: () -> Unit,
+    onDownloadClick: () -> Unit
 ) {
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
@@ -570,6 +770,17 @@ private fun EpisodeRow(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+            if (!isTv) {
+                Spacer(modifier = Modifier.width(6.dp))
+                TvIconButton(
+                    icon = if (downloadedItem != null) Icons.Default.DownloadDone else Icons.Default.Download,
+                    contentDescription = "İndir",
+                    onClick = onDownloadClick,
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    containerColor = if (downloadedItem != null) AtlasColors.Accent.copy(alpha = 0.22f) else AtlasColors.SurfaceVariant
+                )
             }
         }
     }

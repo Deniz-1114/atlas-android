@@ -3,6 +3,7 @@ package app.atlas.tv.ui.screens
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -37,15 +38,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
@@ -59,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +107,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import app.atlas.tv.AtlasApp
 import app.atlas.tv.data.DiscoveredSource
@@ -113,6 +119,7 @@ import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
 
 private data class EmbeddedTrackItem(
     val group: TrackGroup,
@@ -121,6 +128,14 @@ private data class EmbeddedTrackItem(
     val selected: Boolean
 )
 
+private enum class AspectRatioMode(val label: String, val resizeMode: Int) {
+    FIT("Sığdır", AspectRatioFrameLayout.RESIZE_MODE_FIT),
+    FILL("Doldur", AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
+    STRETCH("16:9", AspectRatioFrameLayout.RESIZE_MODE_FILL)
+}
+
+private val SPEED_OPTIONS = listOf(1.0f, 1.25f, 1.5f, 2.0f, 0.75f)
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -128,6 +143,9 @@ fun PlayerScreen(
     initialArgs: PlaybackArgs,
     liveChannelQueue: List<PlaybackArgs> = emptyList(),
     isTv: Boolean = false,
+    isInPipMode: Boolean = false,
+    onEnterPip: () -> Unit = {},
+    onPlaybackStateForPip: (Boolean) -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -147,6 +165,15 @@ fun PlayerScreen(
     var lastManualSeekAtMs by remember { mutableLongStateOf(0L) }
     var osdInteractionNonce by remember { mutableIntStateOf(0) }
 
+    var aspectMode by remember { mutableStateOf(AspectRatioMode.FIT) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var introSkippedThisEpisode by remember { mutableStateOf(false) }
+
+    // Live TV auto-reconnect & automatic fallback state
+    var liveAutoRetryCount by remember { mutableIntStateOf(0) }
+    var triedLiveProviders by remember { mutableStateOf(setOf<String>()) }
+    var liveStatusBanner by remember { mutableStateOf<String?>(null) }
+
     // Embedded HLS/Media tracks + VOD/Live Source & Subtitle dialogs
     var audioTracks by remember { mutableStateOf<List<EmbeddedTrackItem>>(emptyList()) }
     var subtitleTracks by remember { mutableStateOf<List<EmbeddedTrackItem>>(emptyList()) }
@@ -161,8 +188,21 @@ fun PlayerScreen(
     val playPauseFocus = remember { FocusRequester() }
     val nextNowFocus = remember { FocusRequester() }
 
+    LaunchedEffect(isPlaying) {
+        onPlaybackStateForPip(isPlaying)
+    }
+
+    LaunchedEffect(isInPipMode) {
+        if (isInPipMode) {
+            showControls = false
+            showSourcesDialog = false
+            showSubtitlesDialog = false
+        }
+    }
+
     fun playNextEpisodeNow() {
         showNextCountdown = false
+        introSkippedThisEpisode = false
         val nextEp = currentArgs.episode + 1
         currentArgs = currentArgs.copy(
             episode = nextEp,
@@ -175,6 +215,9 @@ fun PlayerScreen(
         val idx = liveChannelQueue.indexOfFirst { it.liveChannelId == currentArgs.liveChannelId }
         val nextIdx = if (idx < 0) 0 else (idx + delta + liveChannelQueue.size) % liveChannelQueue.size
         availableLiveSources = emptyList()
+        liveAutoRetryCount = 0
+        triedLiveProviders = emptySet()
+        liveStatusBanner = null
         currentArgs = liveChannelQueue[nextIdx]
         showControls = true
         reloadNonce++
@@ -230,10 +273,10 @@ fun PlayerScreen(
             .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                20_000, // minBufferMs
-                50_000, // maxBufferMs
-                3_500,  // bufferForPlaybackMs (prevents initial frame drops/A-V drift on Live TV)
-                6_000   // bufferForPlaybackAfterRebufferMs
+                20_000,
+                50_000,
+                3_500,
+                6_000
             )
             .build()
         val liveSpeedControl = DefaultLivePlaybackSpeedControl.Builder()
@@ -263,6 +306,46 @@ fun PlayerScreen(
         lastManualSeekAtMs = System.currentTimeMillis()
         exoPlayer.seekTo(clamped)
         osdInteractionNonce++
+    }
+
+    fun handleLivePlaybackFailure(reason: String) {
+        if (!currentArgs.isLive) {
+            isBuffering = false
+            errorMsg = reason
+            return
+        }
+        scope.launch {
+            if (liveAutoRetryCount < 1) {
+                liveAutoRetryCount++
+                liveStatusBanner = "Bağlantı yenileniyor..."
+                delay(1200)
+                reloadNonce++
+                return@launch
+            }
+            val currentProv = currentArgs.provider.trim()
+            val updatedTried = if (currentProv.isNotBlank()) triedLiveProviders + currentProv.lowercase() else triedLiveProviders
+            triedLiveProviders = updatedTried
+            if (updatedTried.size <= 3) {
+                liveStatusBanner = "Alternatif kaynak aranıyor..."
+                val sources = availableLiveSources.ifEmpty {
+                    runCatching { app.repository.discoverLiveSources(currentArgs.liveChannelId) }
+                        .getOrDefault(emptyList())
+                        .also { availableLiveSources = it }
+                }
+                val fallback = sources.firstOrNull { it.alive && !updatedTried.contains(it.name.lowercase()) }
+                    ?: sources.firstOrNull { !updatedTried.contains(it.name.lowercase()) }
+                if (fallback != null) {
+                    triedLiveProviders = updatedTried + fallback.name.lowercase()
+                    liveStatusBanner = "Yedek kaynağa geçildi: ${fallback.name}"
+                    currentArgs = currentArgs.copy(provider = fallback.name)
+                    reloadNonce++
+                    return@launch
+                }
+            }
+            liveStatusBanner = null
+            isBuffering = false
+            errorMsg = reason
+        }
     }
 
     fun refreshTrackLists(tracks: Tracks) {
@@ -299,6 +382,15 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_READY) {
+                    liveAutoRetryCount = 0
+                    if (liveStatusBanner != null) {
+                        scope.launch {
+                            delay(2500)
+                            liveStatusBanner = null
+                        }
+                    }
+                }
                 if (state == Player.STATE_ENDED &&
                     !currentArgs.isLive &&
                     currentArgs.mediaType != "movie" &&
@@ -318,12 +410,13 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                isBuffering = false
-                errorMsg = error.cause?.message ?: error.localizedMessage ?: "Oynatma hatası"
+                val msg = error.cause?.message ?: error.localizedMessage ?: "Oynatma hatası"
+                handleLivePlaybackFailure(msg)
             }
         }
         exoPlayer.addListener(listener)
         onDispose {
+            onPlaybackStateForPip(false)
             val argsSnapshot = currentArgs
             val pos = exoPlayer.currentPosition
             val dur = exoPlayer.duration
@@ -334,12 +427,24 @@ fun PlayerScreen(
         }
     }
 
-    // Probe stream MIME type (HLS vs MP4/MKV) and start playback immediately
+    // Probe stream MIME type (or play offline local file) and start playback immediately
     LaunchedEffect(currentArgs, selectedSubLang, reloadNonce) {
         showNextCountdown = false
+        introSkippedThisEpisode = false
         errorMsg = null
         isBuffering = true
         try {
+            val localFile = currentArgs.localFilePath.takeIf { it.isNotBlank() }?.let { File(it) }
+            if (localFile != null && localFile.exists() && localFile.length() > 1024L) {
+                val resumePos = app.settings.getResumePosition(currentArgs.resumeKey())
+                exoPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(localFile)))
+                if (resumePos > 10_000L) exoPlayer.seekTo(resumePos)
+                exoPlayer.setPlaybackSpeed(playbackSpeed)
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+                return@LaunchedEffect
+            }
+
             val base = app.repository.baseUrl()
             val streamUrl = app.repository.buildStreamUrl(base, currentArgs)
             val probe = app.repository.probeStream(streamUrl)
@@ -375,6 +480,7 @@ fun PlayerScreen(
             if (resumePos > 10_000L) {
                 exoPlayer.seekTo(resumePos)
             }
+            exoPlayer.setPlaybackSpeed(if (currentArgs.isLive) 1.0f else playbackSpeed)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
 
@@ -405,8 +511,7 @@ fun PlayerScreen(
                 }
             }
         } catch (e: Exception) {
-            isBuffering = false
-            errorMsg = e.message ?: "Yayın çözümlenemedi"
+            handleLivePlaybackFailure(e.message ?: "Yayın çözümlenemedi")
         }
     }
 
@@ -445,7 +550,7 @@ fun PlayerScreen(
 
     // Focus Play/Pause only when OSD opens
     LaunchedEffect(showControls) {
-        if (showControls && isTv && !showSourcesDialog && !showSubtitlesDialog && errorMsg == null) {
+        if (showControls && isTv && !showSourcesDialog && !showSubtitlesDialog && errorMsg == null && !isInPipMode) {
             runCatching { playPauseFocus.requestFocus() }
         }
     }
@@ -458,6 +563,8 @@ fun PlayerScreen(
         }
     }
 
+    val isEpisode = !currentArgs.isLive && currentArgs.mediaType != "movie"
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -465,7 +572,7 @@ fun PlayerScreen(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
-            ) { showControls = !showControls }
+            ) { if (!isInPipMode) showControls = !showControls }
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {
                     if (showControls) osdInteractionNonce++
@@ -580,19 +687,64 @@ fun PlayerScreen(
                     player = exoPlayer
                     useController = false
                     keepScreenOn = true
+                    resizeMode = aspectMode.resizeMode
+                }
+            },
+            update = { pv ->
+                if (pv.resizeMode != aspectMode.resizeMode) {
+                    pv.resizeMode = aspectMode.resizeMode
                 }
             },
             modifier = Modifier.fillMaxSize()
         )
 
-        if (isBuffering && errorMsg == null) {
+        if (isBuffering && errorMsg == null && !isInPipMode) {
             CircularProgressIndicator(
                 color = AtlasColors.Accent,
                 modifier = Modifier.align(Alignment.Center)
             )
         }
 
-        if (errorMsg != null) {
+        if (liveStatusBanner != null && !isInPipMode) {
+            Surface(
+                color = AtlasColors.Surface.copy(alpha = 0.90f),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, AtlasColors.Accent),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 18.dp)
+            ) {
+                Text(
+                    text = liveStatusBanner.orEmpty(),
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                )
+            }
+        }
+
+        // Touch-only quick Skip Intro pill during the first 7 minutes when OSD is hidden
+        if (!isTv && !isInPipMode && !showControls && isEpisode && !introSkippedThisEpisode && positionMs in 5_000L..420_000L && errorMsg == null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 24.dp)
+            ) {
+                TvPillButton(
+                    text = "İntroyu Geç +85sn",
+                    icon = Icons.Default.SkipNext,
+                    primary = true,
+                    onClick = {
+                        introSkippedThisEpisode = true
+                        seekToTarget(exoPlayer.currentPosition + 85_000L)
+                    },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
+
+        if (errorMsg != null && !isInPipMode) {
             Surface(
                 color = Color.Black.copy(alpha = 0.88f),
                 shape = RoundedCornerShape(12.dp),
@@ -616,7 +768,11 @@ fun PlayerScreen(
                             text = "Tekrar Dene",
                             icon = Icons.Default.Refresh,
                             primary = true,
-                            onClick = { reloadNonce++ }
+                            onClick = {
+                                liveAutoRetryCount = 0
+                                triedLiveProviders = emptySet()
+                                reloadNonce++
+                            }
                         )
                         TvPillButton(
                             text = "Başka Kaynak Seç",
@@ -655,7 +811,7 @@ fun PlayerScreen(
             }
         }
 
-        if (showNextCountdown && errorMsg == null) {
+        if (showNextCountdown && errorMsg == null && !isInPipMode) {
             Surface(
                 color = AtlasColors.Surface.copy(alpha = 0.94f),
                 shape = RoundedCornerShape(16.dp),
@@ -699,7 +855,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = showControls,
+            visible = showControls && !isInPipMode,
             enter = fadeIn(tween(110)),
             exit = fadeOut(tween(90)),
             modifier = Modifier.fillMaxSize()
@@ -753,36 +909,74 @@ fun PlayerScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        TvPillButton(
+                            text = aspectMode.label,
+                            icon = Icons.Default.AspectRatio,
+                            primary = false,
+                            onClick = {
+                                val nextOrd = (aspectMode.ordinal + 1) % AspectRatioMode.entries.size
+                                aspectMode = AspectRatioMode.entries[nextOrd]
+                                osdInteractionNonce++
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                        )
+                        if (!currentArgs.isLive) {
+                            TvPillButton(
+                                text = "${playbackSpeed}x",
+                                icon = Icons.Default.Speed,
+                                primary = false,
+                                onClick = {
+                                    val idx = SPEED_OPTIONS.indexOf(playbackSpeed)
+                                    val nextSpeed = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.size]
+                                    playbackSpeed = nextSpeed
+                                    exoPlayer.setPlaybackSpeed(nextSpeed)
+                                    osdInteractionNonce++
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                        if (!isTv && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            TvIconButton(
+                                icon = Icons.Default.PictureInPictureAlt,
+                                contentDescription = "PiP",
+                                onClick = onEnterPip,
+                                size = 38.dp,
+                                iconSize = 18.dp
+                            )
+                        }
                         if (currentArgs.isLive) {
                             TvPillButton(
                                 text = "Kaynak",
                                 icon = Icons.Default.Tune,
                                 primary = false,
                                 onClick = { openSourceSwitcher() },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
                             )
                             TvPillButton(
                                 text = "Senkron",
                                 icon = Icons.Default.Sync,
                                 primary = false,
                                 onClick = { reloadNonce++ },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
                             )
-                        } else {
+                        } else if (currentArgs.localFilePath.isBlank()) {
                             TvPillButton(
                                 text = "Kaynak",
                                 icon = Icons.Default.Tune,
                                 primary = false,
                                 onClick = { openSourceSwitcher() },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
                             )
                             TvPillButton(
                                 text = "Altyazı",
                                 icon = Icons.Default.ClosedCaption,
                                 primary = false,
                                 onClick = { showSubtitlesDialog = true },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
                     }
@@ -826,7 +1020,7 @@ fun PlayerScreen(
                     }
                 }
 
-                // Bottom Progress / Next Episode
+                // Bottom Progress / Skip Intro / Next Episode
                 if (!currentArgs.isLive && durationMs > 0) {
                     val hasNextEpisode = currentArgs.mediaType != "movie" && currentArgs.episode < currentArgs.totalEpisodes
                     val focusManager = LocalFocusManager.current
@@ -871,7 +1065,7 @@ fun PlayerScreen(
                                                 }
                                                 Key.DirectionDown -> {
                                                     osdInteractionNonce++
-                                                    if (hasNextEpisode) {
+                                                    if (hasNextEpisode || isEpisode) {
                                                         focusManager.moveFocus(FocusDirection.Down)
                                                     }
                                                     true
@@ -952,20 +1146,28 @@ fun PlayerScreen(
                                 fontSize = 13.sp,
                                 fontWeight = if (isTv && sliderFocused) FontWeight.SemiBold else FontWeight.Normal
                             )
-                            if (hasNextEpisode) {
-                                TvPillButton(
-                                    text = "Sonraki Bölüm",
-                                    icon = Icons.Default.SkipNext,
-                                    primary = true,
-                                    onClick = {
-                                        val nextEp = currentArgs.episode + 1
-                                        currentArgs = currentArgs.copy(
-                                            episode = nextEp,
-                                            subtitle = "S${currentArgs.season} • E$nextEp"
-                                        )
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
-                                )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (isEpisode) {
+                                    TvPillButton(
+                                        text = "İntroyu Geç +85sn",
+                                        icon = Icons.Default.FastForward,
+                                        primary = false,
+                                        onClick = {
+                                            introSkippedThisEpisode = true
+                                            seekToTarget(exoPlayer.currentPosition + 85_000L)
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                                if (hasNextEpisode) {
+                                    TvPillButton(
+                                        text = "Sonraki Bölüm",
+                                        icon = Icons.Default.SkipNext,
+                                        primary = true,
+                                        onClick = { playNextEpisodeNow() },
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1059,6 +1261,8 @@ fun PlayerScreen(
                                 selected = currentArgs.provider.isBlank(),
                                 onClick = {
                                     currentArgs = currentArgs.copy(provider = "")
+                                    liveAutoRetryCount = 0
+                                    triedLiveProviders = emptySet()
                                     reloadNonce++
                                     showSourcesDialog = false
                                 }
@@ -1080,6 +1284,7 @@ fun PlayerScreen(
                                     textColor = if (src.alive) Color.White else AtlasColors.TextSecondary,
                                     onClick = {
                                         currentArgs = currentArgs.copy(provider = src.name)
+                                        liveAutoRetryCount = 0
                                         reloadNonce++
                                         showSourcesDialog = false
                                     }

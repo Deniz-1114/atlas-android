@@ -62,6 +62,39 @@ func (h *Handler) handleTMDBSeason(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *Handler) handleTMDBDiscover(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	category := strings.TrimSpace(q.Get("category"))
+	mediaType := strings.TrimSpace(q.Get("type"))
+	genreID, _ := strconv.Atoi(strings.TrimSpace(q.Get("genre_id")))
+	page, _ := strconv.Atoi(strings.TrimSpace(q.Get("page")))
+	if page <= 0 {
+		page = 1
+	}
+	items := providers.DiscoverTMDBCatalog(r.Context(), category, mediaType, genreID, page)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"page":  page,
+		"items": items,
+	})
+}
+
+func (h *Handler) handleTMDBPerson(w http.ResponseWriter, r *http.Request) {
+	personID, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("id")))
+	if err != nil || personID <= 0 {
+		http.Error(w, `{"error":"invalid person id"}`, http.StatusBadRequest)
+		return
+	}
+	items, err := providers.GetTMDBPersonCredits(r.Context(), personID)
+	if err != nil {
+		http.Error(w, `{"error":"`+err.Error()+`"}`, http.StatusBadGateway)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"person_id": personID,
+		"items":     items,
+	})
+}
+
 func (h *Handler) handleLiveEPG(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(r.URL.Query().Get("id"))
 	mode := strings.TrimSpace(r.URL.Query().Get("mode"))

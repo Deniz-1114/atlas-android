@@ -13,19 +13,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object AtlasColors {
-    val Background = Color(0xFF07090E)
-    val Surface = Color(0xFF0E121B)
-    val SurfaceVariant = Color(0xFF171E2E)
-    val CardBorder = Color(0xFF232E46)
-    val Accent = Color(0xFF10C893)       // Logo Emerald-Mint
-    val OnAccent = Color(0xFF04140E)     // High-contrast ink on mint fills
-    val Blue = Color(0xFF2160DC)         // Logo Electric Royal Blue
-    val Violet = Color(0xFF6D37E8)       // Logo Royal Violet
-    val Sky = Color(0xFF60A5FA)          // Bright Azure for metadata/subtitles
-    val AccentGold = Color(0xFFFBBF24)   // Star ratings
+    val Background = Color(0xFF0A101D)     // Logo deep midnight navy sky
+    val Surface = Color(0xFF10192B)        // Elevated dusk slate
+    val SurfaceVariant = Color(0xFF18243D) // Hover / focused surface
+    val CardBorder = Color(0xFF253554)
+    val Accent = Color(0xFFF59879)         // Logo warm coral-peach sunrise
+    val OnAccent = Color(0xFF1D0C08)       // High-contrast ink on coral-peach fills
+    val Blue = Color(0xFF3B82F6)           // Logo water-reflection blue
+    val Violet = Color(0xFFE57A79)         // Logo soft coral-rose badge accent
+    val Sky = Color(0xFF7DD3FC)            // Logo mist-blue ripple for metadata/subtitles
+    val AccentGold = Color(0xFFF8B477)     // Logo golden-amber for star ratings
     val TextPrimary = Color(0xFFF8FAFC)
     val TextSecondary = Color(0xFF94A3B8)
-    val Success = Color(0xFF10C893)
+    val Success = Color(0xFF34D399)
     val Error = Color(0xFFEF4444)
 }
 

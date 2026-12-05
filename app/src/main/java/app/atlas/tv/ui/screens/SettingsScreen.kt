@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
@@ -75,6 +77,7 @@ import app.atlas.tv.data.DiscoveredServer
 import app.atlas.tv.data.ServerHealth
 import app.atlas.tv.data.ServerMode
 import app.atlas.tv.data.AtlasSettings
+import app.atlas.tv.data.UserProfile
 import app.atlas.tv.service.AtlasServerService
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvPillButton
@@ -91,8 +94,11 @@ fun SettingsScreen(isTv: Boolean = false) {
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val settings by app.settings.settingsFlow.collectAsState(initial = AtlasSettings())
+    val profiles by app.settings.profilesFlow.collectAsState(initial = listOf(UserProfile()))
+    val activeProfileId by app.settings.activeProfileIdFlow.collectAsState(initial = "default")
     val serverStatus by AtlasServerService.state.collectAsState()
 
+    var newProfileInput by remember { mutableStateOf("") }
     var externalInput by remember(settings.externalUrl) { mutableStateOf(settings.externalUrl) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var healthInfo by remember { mutableStateOf<ServerHealth?>(null) }
@@ -150,9 +156,106 @@ fun SettingsScreen(isTv: Boolean = false) {
     ) {
         Text("Ayarlar", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(4.dp))
-        Text("Sunucu Modu ve Bağlantı Tercihleri", color = AtlasColors.TextSecondary, fontSize = 13.sp)
+        Text("Profiller, Sunucu Modu ve Bağlantı Tercihleri", color = AtlasColors.TextSecondary, fontSize = 13.sp)
 
         Spacer(modifier = Modifier.height(16.dp))
+
+        // Local User Profiles Card
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = AtlasColors.Surface,
+            border = BorderStroke(1.dp, AtlasColors.CardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Person, contentDescription = null, tint = AtlasColors.Accent)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text("Kullanıcı Profilleri", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("Devam Et, Favori Kanallar ve Son Aramalar profile göre ayrılır.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    profiles.forEach { prof ->
+                        TvChip(
+                            label = if (prof.id == activeProfileId) "${prof.name} (Aktif)" else prof.name,
+                            selected = prof.id == activeProfileId,
+                            onClick = { scope.launch { app.settings.selectProfile(prof.id) } }
+                        )
+                    }
+                }
+                if (profiles.size < 6) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = newProfileInput,
+                            onValueChange = { newProfileInput = it },
+                            label = { Text("Yeni Profil Adı") },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = AtlasColors.Accent,
+                                unfocusedBorderColor = AtlasColors.CardBorder,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .onPreviewKeyEvent { ev ->
+                                    if (isTv && ev.type == KeyEventType.KeyDown) {
+                                        when (ev.key) {
+                                            Key.DirectionDown, Key.Escape -> {
+                                                keyboardController?.hide()
+                                                focusManager.moveFocus(FocusDirection.Down)
+                                                true
+                                            }
+                                            Key.DirectionUp -> {
+                                                keyboardController?.hide()
+                                                focusManager.moveFocus(FocusDirection.Up)
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    } else false
+                                }
+                        )
+                        TvPillButton(
+                            text = "Ekle",
+                            icon = Icons.Default.PersonAdd,
+                            primary = true,
+                            enabled = newProfileInput.trim().isNotEmpty(),
+                            onClick = {
+                                val name = newProfileInput.trim()
+                                if (name.isNotEmpty()) {
+                                    scope.launch {
+                                        app.settings.addProfile(name)
+                                        newProfileInput = ""
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+                if (activeProfileId != "default") {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TvPillButton(
+                        text = "Aktif Profili Sil",
+                        icon = Icons.Default.DeleteOutline,
+                        primary = false,
+                        onClick = { scope.launch { app.settings.deleteProfile(activeProfileId) } }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
 
         // Option 1: On-Device Server
         Surface(
@@ -504,7 +607,7 @@ fun SettingsScreen(isTv: Boolean = false) {
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-        Text("Atlas v1.1.1 • app.atlas.tv", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+        Text("Atlas v${BuildConfig.VERSION_NAME} • app.atlas.tv", color = AtlasColors.TextSecondary, fontSize = 12.sp)
     }
 }
 
