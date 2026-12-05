@@ -2,7 +2,7 @@ name: Build Atlas APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, arena/98715ade-atlas-android ]
     tags: [ 'v*' ]
   workflow_dispatch:
 
