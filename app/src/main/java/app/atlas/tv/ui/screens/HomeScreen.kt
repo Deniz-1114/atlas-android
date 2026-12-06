@@ -65,6 +65,7 @@ import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvDialogOptionRow
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.tvTextFieldFocusExit
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -474,7 +475,7 @@ fun HomeScreen(
                                 focusedTextColor = Color.White,
                                 unfocusedTextColor = Color.White
                             ),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv)
                         )
                         TvPillButton(
                             text = "Profil Oluştur",
@@ -516,7 +517,8 @@ fun HomeScreen(
                         label = { Text("PIN") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true
+                        singleLine = true,
+                        modifier = Modifier.tvTextFieldFocusExit(isTv)
                     )
                 }
             },

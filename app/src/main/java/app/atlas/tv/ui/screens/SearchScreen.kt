@@ -299,7 +299,7 @@ fun SearchScreen(
                     .onPreviewKeyEvent { ev ->
                         if (isTv && ev.type == KeyEventType.KeyDown) {
                             when (ev.key) {
-                                Key.DirectionDown, Key.Escape -> {
+                                Key.DirectionDown, Key.Escape, Key.Back -> {
                                     exitSearchFieldToResults()
                                     true
                                 }
