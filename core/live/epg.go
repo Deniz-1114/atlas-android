@@ -643,6 +643,43 @@ func GetEPGNowNext(ctx context.Context, filterID string) []ChannelNowNext {
 	return out
 }
 
+// EPGChannelSchedule groups a channel with its upcoming schedule for the native guide.
+type EPGChannelSchedule struct {
+	ChannelID   string        `json:"channel_id"`
+	ChannelKey  string        `json:"channel_key"`
+	ChannelName string        `json:"channel_name"`
+	Group       string        `json:"group"`
+	Logo        string        `json:"logo"`
+	Programmes  []EPGProgramme `json:"programmes"`
+}
+
+// GetAllSchedules returns upcoming EPG rows for all channels that have guide data.
+func GetAllSchedules(ctx context.Context, limit int) []EPGChannelSchedule {
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 48 {
+		limit = 48
+	}
+	channels := GetChannels(ctx)
+	out := make([]EPGChannelSchedule, 0, len(channels))
+	for _, ch := range channels {
+		programmes := GetChannelSchedule(ctx, ch.ID, limit)
+		if len(programmes) == 0 {
+			continue
+		}
+		out = append(out, EPGChannelSchedule{
+			ChannelID:   ch.ID,
+			ChannelKey:  ch.Key,
+			ChannelName: ch.Name,
+			Group:       ch.CleanGroup,
+			Logo:        ch.Logo,
+			Programmes:  programmes,
+		})
+	}
+	return out
+}
+
 // GetChannelSchedule returns upcoming programmes for a single channel (used in TV guide modal).
 func GetChannelSchedule(ctx context.Context, channelID string, limit int) []EPGProgramme {
 	defaultEPGStore.EnsureLoaded(ctx, false)

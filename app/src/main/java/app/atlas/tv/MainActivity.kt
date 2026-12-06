@@ -49,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,6 +76,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import app.atlas.tv.data.AtlasSettings
 import app.atlas.tv.data.PlaybackArgs
 import app.atlas.tv.data.ServerMode
 import app.atlas.tv.service.AtlasServerService
@@ -86,7 +88,9 @@ import app.atlas.tv.ui.screens.LiveTvScreen
 import app.atlas.tv.ui.screens.PlayerScreen
 import app.atlas.tv.ui.screens.SearchScreen
 import app.atlas.tv.ui.screens.SettingsScreen
+import app.atlas.tv.ui.components.tvClickable
 import app.atlas.tv.ui.theme.AtlasColors
+import app.atlas.tv.ui.theme.AtlasShapes
 import app.atlas.tv.ui.theme.AtlasTheme
 import app.atlas.tv.ui.theme.isTvDevice
 import kotlinx.coroutines.launch
@@ -95,6 +99,13 @@ private data class NavTab(
     val route: String,
     val label: String,
     val icon: ImageVector
+)
+
+private data class DeepLinkTarget(
+    val type: String,
+    val id: Int,
+    val season: Int = 0,
+    val episode: Int = 0
 )
 
 private val TopTabs = listOf(
@@ -109,7 +120,7 @@ class MainActivity : ComponentActivity() {
 
     private var isInPipMode by mutableStateOf(false)
     private var canAutoEnterPip = false
-    private var deepLinkTarget by mutableStateOf<Pair<String, Int>?>(null)
+    private var deepLinkTarget by mutableStateOf<DeepLinkTarget?>(null)
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -120,8 +131,10 @@ class MainActivity : ComponentActivity() {
         if (data.scheme == "atlas" && data.host == "open") {
             val type = data.getQueryParameter("type")?.ifBlank { "movie" } ?: "movie"
             val id = data.getQueryParameter("id")?.toIntOrNull() ?: 0
+            val season = data.getQueryParameter("season")?.toIntOrNull() ?: 0
+            val episode = data.getQueryParameter("episode")?.toIntOrNull() ?: 0
             if (id > 0) {
-                deepLinkTarget = type to id
+                deepLinkTarget = DeepLinkTarget(type, id, season, episode)
             }
         }
     }
@@ -149,12 +162,21 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val s = AtlasApp.instance.settings.getSettings()
             if (s.serverMode == ServerMode.ON_DEVICE) {
-                AtlasServerService.start(applicationContext, s.bindLan, s.localPort)
+                val enableLan = s.bindLan && s.hasValidLanCredentials
+                if (s.bindLan && !enableLan) AtlasApp.instance.settings.updateBindLan(false)
+                AtlasServerService.start(
+                    applicationContext,
+                    enableLan,
+                    s.localPort,
+                    if (enableLan) s.lanUsername else "",
+                    if (enableLan) s.lanPassword else ""
+                )
             }
         }
 
         setContent {
-            AtlasTheme {
+            val appearance by AtlasApp.instance.settings.settingsFlow.collectAsState(initial = AtlasSettings())
+            AtlasTheme(themeMode = appearance.themeMode, colorPalette = appearance.colorPalette) {
                 AtlasRootApp(
                     isInPipMode = isInPipMode,
                     deepLinkTarget = deepLinkTarget,
@@ -207,7 +229,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AtlasRootApp(
     isInPipMode: Boolean,
-    deepLinkTarget: Pair<String, Int>?,
+    deepLinkTarget: DeepLinkTarget?,
     onConsumeDeepLink: () -> Unit,
     onEnterPip: () -> Unit,
     onCanAutoPipChanged: (Boolean) -> Unit,
@@ -230,7 +252,11 @@ private fun AtlasRootApp(
 
     LaunchedEffect(deepLinkTarget) {
         val target = deepLinkTarget ?: return@LaunchedEffect
-        navController.navigate("detail/${target.first}/${target.second}")
+        val detailRoute = buildString {
+            append("detail/${target.type}/${target.id}")
+            if (target.season > 0 && target.episode > 0) append("?season=${target.season}&episode=${target.episode}")
+        }
+        navController.navigate(detailRoute)
         onConsumeDeepLink()
     }
 
@@ -308,7 +334,7 @@ private fun AtlasRootApp(
                 if (isTopTab && !isInPipMode) {
                     NavigationBar(
                         containerColor = AtlasColors.Surface,
-                        contentColor = Color.White
+                        contentColor = AtlasColors.TextPrimary
                     ) {
                         TopTabs.forEach { tab ->
                             val selected = currentRoute == tab.route
@@ -368,7 +394,7 @@ private fun TvSideRail(
             .background(AtlasColors.Surface)
             .safeDrawingPadding()
             .padding(horizontal = 10.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -385,7 +411,7 @@ private fun TvSideRail(
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = "ATLAS",
-                color = Color.White,
+                color = AtlasColors.TextPrimary,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = 2.sp,
@@ -399,7 +425,7 @@ private fun TvSideRail(
             var focused by remember { mutableStateOf(false) }
 
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = AtlasShapes.Control,
                 color = when {
                     focused -> AtlasColors.Accent.copy(alpha = 0.28f)
                     selected -> AtlasColors.Accent.copy(alpha = 0.16f)
@@ -413,23 +439,23 @@ private fun TvSideRail(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { focused = it.isFocused }
-                    .clickable { onSelectTab(tab.route) }
+                    .tvClickable { onSelectTab(tab.route) }
                     .focusable()
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
-                        tint = if (focused) AtlasColors.Accent else if (selected) Color.White else AtlasColors.TextSecondary,
+                        tint = if (focused) AtlasColors.Accent else if (selected) AtlasColors.TextPrimary else AtlasColors.TextSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(11.dp))
                     Text(
                         text = tab.label,
-                        color = if (selected || focused) Color.White else AtlasColors.TextSecondary,
+                        color = if (selected || focused) AtlasColors.TextPrimary else AtlasColors.TextSecondary,
                         fontSize = 14.sp,
                         fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1
@@ -525,17 +551,23 @@ private fun AtlasNavHost(
             )
         }
         composable(
-            route = "detail/{type}/{id}",
+            route = "detail/{type}/{id}?season={season}&episode={episode}",
             arguments = listOf(
                 navArgument("type") { type = NavType.StringType },
-                navArgument("id") { type = NavType.IntType }
+                navArgument("id") { type = NavType.IntType },
+                navArgument("season") { type = NavType.IntType; defaultValue = 0 },
+                navArgument("episode") { type = NavType.IntType; defaultValue = 0 }
             )
         ) { entry ->
             val type = entry.arguments?.getString("type") ?: "movie"
             val id = entry.arguments?.getInt("id") ?: 0
+            val requestedSeason = entry.arguments?.getInt("season") ?: 0
+            val requestedEpisode = entry.arguments?.getInt("episode") ?: 0
             DetailScreen(
                 mediaType = type,
                 tmdbId = id,
+                requestedSeason = requestedSeason,
+                requestedEpisode = requestedEpisode,
                 isTv = isTv,
                 onBack = { navController.popBackStack() },
                 onOpenDetails = onOpenDetails,

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
 import app.atlas.tv.data.MediaItemSummary
+import app.atlas.tv.data.ProfileProtection
 import app.atlas.tv.ui.components.MediaCard
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
@@ -61,6 +63,7 @@ fun CatalogScreen(
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
+    val profileProtection by app.settings.activeProfileProtectionFlow.collectAsState(initial = ProfileProtection())
 
     var selectedType by remember { mutableStateOf(initialMediaType) }
     var items by remember { mutableStateOf<List<MediaItemSummary>>(emptyList()) }
@@ -68,6 +71,9 @@ fun CatalogScreen(
     var hasMore by remember { mutableStateOf(mode != "person") }
     var loadingInitial by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
+    val visibleItems = remember(items, profileProtection.adultContentAllowed) {
+        if (profileProtection.adultContentAllowed) items else items.filterNot { it.isAdult == true }
+    }
 
     suspend fun loadPage(targetPage: Int, reset: Boolean) {
         if (reset) {
@@ -142,7 +148,7 @@ fun CatalogScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = AtlasColors.TextPrimary,
                     fontSize = if (isTv) 24.sp else 20.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -188,7 +194,7 @@ fun CatalogScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(
-                    items = items,
+                    items = visibleItems,
                     key = { "${it.type}:${it.id}" },
                     contentType = { "catalog_card" }
                 ) { item ->

@@ -2,17 +2,22 @@ package app.atlas.tv.data
 
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Credentials
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.IOException
@@ -22,6 +27,25 @@ import java.util.concurrent.TimeUnit
 
 class AtlasRepository(private val settings: SettingsStore) {
 
+    @Volatile private var externalAuth: ExternalAuth? = null
+    private data class ExternalAuth(val host: String, val port: Int, val https: Boolean, val username: String, val password: String)
+
+    init {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            settings.settingsFlow.collect { current ->
+                updateExternalAuth(current.externalUrl, current.externalUsername, current.externalPassword)
+            }
+        }
+    }
+
+    fun updateExternalAuth(baseUrl: String, username: String, password: String) {
+        val uri = runCatching { Uri.parse(baseUrl.trim()) }.getOrNull()
+        val effectivePort = uri?.let { if (it.port >= 0) it.port else if (it.scheme.equals("https", true)) 443 else 80 }
+        externalAuth = if (username.isNotBlank() && uri?.host != null && effectivePort != null) {
+            ExternalAuth(uri.host!!.lowercase(), effectivePort, uri.scheme.equals("https", true), username.trim(), password)
+        } else null
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -29,6 +53,18 @@ class AtlasRepository(private val settings: SettingsStore) {
     }
 
     val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val auth = externalAuth
+            val url = request.url
+            if (auth != null && url.host.equals(auth.host, ignoreCase = true) && url.port == auth.port && url.isHttps == auth.https) {
+                chain.proceed(request.newBuilder()
+                    .header("Authorization", Credentials.basic(auth.username, auth.password))
+                    .build())
+            } else {
+                chain.proceed(request)
+            }
+        }
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
@@ -42,6 +78,7 @@ class AtlasRepository(private val settings: SettingsStore) {
     )
 
     suspend fun probeStream(url: String): StreamProbeResult = withContext(Dispatchers.IO) {
+        refreshExternalAuth()
         val req = Request.Builder()
             .url(url)
             .get()
@@ -74,6 +111,7 @@ class AtlasRepository(private val settings: SettingsStore) {
     }
 
     suspend fun probeSubtitleAvailable(subUrl: String): Boolean = withContext(Dispatchers.IO) {
+        refreshExternalAuth()
         runCatching {
             val subClient = httpClient.newBuilder()
                 .readTimeout(8, TimeUnit.SECONDS)
@@ -87,28 +125,51 @@ class AtlasRepository(private val settings: SettingsStore) {
         }.getOrDefault(false)
     }
 
-    suspend fun baseUrl(): String = settings.getSettings().activeBaseUrl
+    private suspend fun refreshExternalAuth() {
+        val current = settings.getSettings()
+        updateExternalAuth(current.externalUrl, current.externalUsername, current.externalPassword)
+    }
+
+    suspend fun baseUrl(): String {
+        val current = settings.getSettings()
+        updateExternalAuth(current.externalUrl, current.externalUsername, current.externalPassword)
+        return current.activeBaseUrl
+    }
 
     suspend fun checkHealth(customBaseUrl: String? = null): ServerHealth = withContext(Dispatchers.IO) {
+        refreshExternalAuth()
         val base = (customBaseUrl ?: baseUrl()).trimEnd('/')
         getJson("$base/health")
     }
 
     suspend fun discoverServers(
         extraCandidates: List<String> = emptyList(),
-        localPort: Int = 8085
+        localPort: Int = 8085,
+        username: String = "",
+        password: String = ""
     ): List<DiscoveredServer> = withContext(Dispatchers.IO) {
         val probeClient = httpClient.newBuilder()
-            .connectTimeout(450, TimeUnit.MILLISECONDS)
-            .readTimeout(900, TimeUnit.MILLISECONDS)
-            .writeTimeout(450, TimeUnit.MILLISECONDS)
+            .connectTimeout(400, TimeUnit.MILLISECONDS)
+            .readTimeout(800, TimeUnit.MILLISECONDS)
+            .writeTimeout(400, TimeUnit.MILLISECONDS)
             .build()
 
-        suspend fun probeOne(rawUrl: String): DiscoveredServer? {
+        fun origin(raw: String): Triple<String, Int, Boolean>? = runCatching {
+            val uri = Uri.parse(raw.trim().let { if (it.startsWith("http://") || it.startsWith("https://")) it else "http://$it" })
+            val host = uri.host?.lowercase() ?: return@runCatching null
+            Triple(host, uri.port.takeIf { it >= 0 } ?: if (uri.scheme.equals("https", true)) 443 else 80, uri.scheme.equals("https", true))
+        }.getOrNull()
+        val credentialOrigins = extraCandidates.mapNotNull(::origin).toSet()
+
+        suspend fun probeOne(rawUrl: String, permitAuth: Boolean = false): DiscoveredServer? {
             val clean = rawUrl.trim().trimEnd('/')
             if (clean.isBlank()) return null
             return runCatching {
-                val req = Request.Builder().url("$clean/health").get().build()
+                val request = Request.Builder().url("$clean/health").get()
+                if (permitAuth && username.isNotBlank()) {
+                    request.header("Authorization", Credentials.basic(username.trim(), password))
+                }
+                val req = request.build()
                 probeClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return@use null
                     val body = resp.body?.string().orEmpty()
@@ -125,27 +186,49 @@ class AtlasRepository(private val settings: SettingsStore) {
         }
 
         val selfIps = HashSet<String>()
-        val subnetPrefixes = LinkedHashSet<String>()
+        val subnetTargets = LinkedHashSet<String>()
         runCatching {
-            val ifaces = NetworkInterface.getNetworkInterfaces()
-            while (ifaces != null && ifaces.hasMoreElements()) {
-                val iface = ifaces.nextElement()
-                if (!iface.isUp || iface.isLoopback) continue
-                val addrs = iface.inetAddresses
-                while (addrs.hasMoreElements()) {
-                    val addr = addrs.nextElement()
-                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
-                        val ip = addr.hostAddress ?: continue
-                        selfIps.add(ip)
-                        if (!ip.startsWith("169.254.") && !ip.startsWith("127.")) {
-                            val parts = ip.split(".")
-                            if (parts.size == 4) {
-                                // Only scan private LAN / Tailscale-like /24s cleanly
-                                subnetPrefixes.add("${parts[0]}.${parts[1]}.${parts[2]}")
-                            }
-                        }
+            val interfaces = NetworkInterface.getNetworkInterfaces()?.let { java.util.Collections.list(it) }.orEmpty()
+                .filter { it.isUp && !it.isLoopback }
+                .sortedBy { iface ->
+                    val name = iface.name.lowercase()
+                    when {
+                        name.contains("wlan") || name.contains("wifi") -> 0
+                        name.contains("tailscale") || name.startsWith("tun") -> 1
+                        name.startsWith("eth") || name.startsWith("en") -> 2
+                        name.startsWith("rmnet") -> 4
+                        else -> 3
                     }
                 }
+            for (iface in interfaces) {
+                for (link in iface.interfaceAddresses) {
+                    val addr = link.address as? Inet4Address ?: continue
+                    if (addr.isLoopbackAddress || addr.isLinkLocalAddress) continue
+                    val ip = addr.hostAddress ?: continue
+                    selfIps.add(ip)
+                    if (subnetTargets.size >= 1024) continue
+                    val prefix = link.networkPrefixLength.toInt()
+                    if (prefix !in 1..30) continue
+                    val parts = ip.split(".").mapNotNull(String::toIntOrNull)
+                    if (parts.size != 4) continue
+                    val address = (parts[0].toLong() shl 24) or (parts[1].toLong() shl 16) or
+                        (parts[2].toLong() shl 8) or parts[3].toLong()
+                    val mask = (0xffffffffL shl (32 - prefix)) and 0xffffffffL
+                    val network = address and mask
+                    val broadcast = network or (mask.inv() and 0xffffffffL)
+                    val first = network + 1
+                    val last = broadcast - 1
+                    if (last < first) continue
+                    // Scan the full small LAN; cap very broad phone/VPN networks around this interface address.
+                    val start = if (last - first + 1 <= 1024) first else maxOf(first, address - 511)
+                    val end = if (last - first + 1 <= 1024) last else minOf(last, address + 512)
+                    for (candidate in start..end) {
+                        val target = "${(candidate shr 24) and 255}.${(candidate shr 16) and 255}.${(candidate shr 8) and 255}.${candidate and 255}"
+                        if (target != ip) subnetTargets.add(target)
+                        if (subnetTargets.size >= 1024) break
+                    }
+                }
+                if (subnetTargets.size >= 1024) break
             }
         }
 
@@ -177,25 +260,19 @@ class AtlasRepository(private val settings: SettingsStore) {
             // Phase 1: Quick check of known hostnames & presets
             val quickJobs = quickCandidates.map { candidate ->
                 async {
-                    sem.withPermit { probeOne(candidate) }
+                    sem.withPermit { probeOne(candidate, origin(candidate) in credentialOrigins) }
                 }
             }
             quickJobs.awaitAll().filterNotNull().forEach { srv ->
                 found.putIfAbsent(srv.url, srv)
             }
 
-            // Phase 2: Parallel /24 LAN scan across active non-loopback IPv4 subnets
-            val lanTargets = ArrayList<String>()
-            for (prefix in subnetPrefixes.take(2)) {
-                for (host in 1..254) {
-                    val ip = "$prefix.$host"
-                    if (selfIps.contains(ip)) continue
-                    val url = "http://$ip:$localPort"
-                    if (!found.containsKey(url)) {
-                        lanTargets.add(url)
-                    }
-                }
-            }
+            // Phase 2: Scan active Wi-Fi/VPN/Ethernet IPv4 ranges using their actual prefix lengths.
+            val lanTargets = subnetTargets.asSequence()
+                .filterNot(selfIps::contains)
+                .map { "http://$it:$localPort" }
+                .filterNot(found::containsKey)
+                .toList()
             val lanJobs = lanTargets.map { target ->
                 async {
                     sem.withPermit { probeOne(target) }
@@ -358,6 +435,17 @@ class AtlasRepository(private val settings: SettingsStore) {
     suspend fun getLiveChannels(): List<LiveChannel> = withContext(Dispatchers.IO) {
         val base = baseUrl()
         val res: LiveChannelsResponse = getJson("$base/api/live/channels")
+        res.channels
+    }
+
+    suspend fun getLiveGuide(limitPerChannel: Int = 20): List<EPGChannelSchedule> = withContext(Dispatchers.IO) {
+        val base = baseUrl()
+        val url = Uri.parse("$base/api/live/epg").buildUpon()
+            .appendQueryParameter("mode", "guide")
+            .appendQueryParameter("limit", limitPerChannel.coerceIn(1, 48).toString())
+            .build()
+            .toString()
+        val res: LiveGuideResponse = getJson(url)
         res.channels
     }
 

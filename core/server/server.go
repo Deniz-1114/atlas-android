@@ -26,14 +26,16 @@ import (
 
 // Options configures an Anthology HTTP/WebDAV server instance.
 type Options struct {
-	Host          string
-	Port          int
-	DataDir       string
-	WatchlistPath string
-	LibraryPath   string
-	PublicURL     string
-	MultiUser     bool
-	DBPath        string
+	Host           string
+	Port           int
+	DataDir        string
+	WatchlistPath  string
+	LibraryPath    string
+	PublicURL      string
+	MultiUser      bool
+	DBPath         string
+	AccessUsername string
+	AccessPassword string
 }
 
 // Instance represents a running Anthology server.
@@ -308,9 +310,13 @@ func Start(opts Options) (*Instance, error) {
 		return nil, err
 	}
 
+	var requestHandler http.Handler = loggingHandler
+	if opts.AccessUsername != "" && opts.AccessPassword != "" {
+		requestHandler = auth.LANBasicAuthMiddleware(opts.AccessUsername, opts.AccessPassword, requestHandler)
+	}
 	srv := &http.Server{
 		Addr:              cfg.Addr(),
-		Handler:           loggingHandler,
+		Handler:           requestHandler,
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 

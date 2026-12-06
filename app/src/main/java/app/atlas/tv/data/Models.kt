@@ -16,8 +16,21 @@ data class MediaItemSummary(
     @SerialName("backdrop_url") val backdropUrl: String = "",
     val overview: String = "",
     val rating: Double = 0.0,
-    val genres: List<String> = emptyList()
-)
+    val genres: List<String> = emptyList(),
+    @SerialName("is_adult") val isAdult: Boolean? = null
+) {
+    fun toLibraryItem(): LibraryItem = LibraryItem(
+        id = "$type:$id",
+        tmdbId = id,
+        title = title,
+        originalTitle = originalTitle,
+        year = year,
+        type = type,
+        posterUrl = posterUrl,
+        backdropUrl = backdropUrl,
+        overview = overview
+    )
+}
 
 @Serializable
 data class TMDBHomeResponse(
@@ -78,6 +91,8 @@ data class TMDBFullDetails(
     val runtime: Int = 0,
     val rating: Double = 0.0,
     val overview: String = "",
+    @SerialName("is_adult") val isAdult: Boolean? = null,
+    @SerialName("content_rating") val contentRating: String = "",
     @SerialName("poster_url") val posterUrl: String = "",
     @SerialName("backdrop_url") val backdropUrl: String = "",
     val genres: List<String> = emptyList(),
@@ -196,10 +211,37 @@ data class ChannelNowNext(
 )
 
 @Serializable
+data class EPGReminder(
+    val id: String = "",
+    val channelId: String = "",
+    val channelName: String = "",
+    val programmeTitle: String = "",
+    val description: String = "",
+    val startUnix: Long = 0L
+)
+
+@Serializable
 data class LiveEPGResponse(
     val status: String = "",
     val count: Int = 0,
     val items: List<ChannelNowNext> = emptyList()
+)
+
+@Serializable
+data class EPGChannelSchedule(
+    @SerialName("channel_id") val channelId: String = "",
+    @SerialName("channel_key") val channelKey: String = "",
+    @SerialName("channel_name") val channelName: String = "",
+    val group: String = "",
+    val logo: String = "",
+    val programmes: List<EPGProgramme> = emptyList()
+)
+
+@Serializable
+data class LiveGuideResponse(
+    val status: String = "",
+    val count: Int = 0,
+    val channels: List<EPGChannelSchedule> = emptyList()
 )
 
 @Immutable
@@ -237,6 +279,21 @@ data class LanInfo(
 )
 
 @Immutable
+@Serializable
+data class PlaybackPreferences(
+    val speed: Float = 1.0f,
+    val aspectMode: String = "FIT",
+    val subtitleLanguage: String = "tr",
+    val autoPlayNextEpisode: Boolean = true,
+    val localSubtitleUri: String = "",
+    val captionScale: Float = 1.0f,
+    val captionBackground: String = "SHADOW",
+    val captionBottomPadding: Float = 0.08f,
+    val captionColor: String = "WHITE",
+    val captionOutline: String = "SHADOW"
+)
+
+@Immutable
 data class PlaybackArgs(
     val title: String,
     val subtitle: String = "",
@@ -254,9 +311,28 @@ data class PlaybackArgs(
     val quality: String = "",
     val posterUrl: String = "",
     val backdropUrl: String = "",
-    val localFilePath: String = ""
+    val localFilePath: String = "",
+    val seasonEpisodeCounts: Map<Int, Int> = emptyMap()
 ) {
     fun resumeKey(): String = if (isLive) "" else "$mediaType:$tmdbId:s${season}e${episode}"
+
+    fun nextEpisode(): PlaybackArgs? {
+        if (isLive || mediaType == "movie") return null
+        val currentSeasonCount = (seasonEpisodeCounts[season] ?: totalEpisodes).coerceAtLeast(0)
+        if (episode < currentSeasonCount) {
+            val next = episode + 1
+            return copy(episode = next, subtitle = "S$season • E$next")
+        }
+        val nextSeason = seasonEpisodeCounts.keys.asSequence().filter { it > season }.minOrNull() ?: return null
+        val nextSeasonCount = seasonEpisodeCounts[nextSeason]?.coerceAtLeast(0) ?: 0
+        if (nextSeasonCount <= 0) return null
+        return copy(
+            season = nextSeason,
+            episode = 1,
+            totalEpisodes = nextSeasonCount,
+            subtitle = "S$nextSeason • E1"
+        )
+    }
 }
 
 @Immutable
@@ -276,7 +352,8 @@ data class ContinueWatchingItem(
     val backdropUrl: String = "",
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val updatedAtMs: Long = 0L
+    val updatedAtMs: Long = 0L,
+    val seasonEpisodeCounts: Map<Int, Int> = emptyMap()
 ) {
     val progress: Float
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -296,7 +373,8 @@ data class ContinueWatchingItem(
         episode = episode,
         totalEpisodes = totalEpisodes,
         posterUrl = posterUrl,
-        backdropUrl = backdropUrl
+        backdropUrl = backdropUrl,
+        seasonEpisodeCounts = seasonEpisodeCounts
     )
 
     fun toMediaSummary(): MediaItemSummary = MediaItemSummary(
@@ -330,6 +408,66 @@ data class DiscoveredServer(
 data class UserProfile(
     val id: String = "default",
     val name: String = "Ana Profil"
+)
+
+@Serializable
+data class SourceReliability(
+    val working: Int = 0,
+    val problems: Int = 0
+)
+
+@Serializable
+data class ProfileProtection(
+    val enabled: Boolean = false,
+    val pinConfigured: Boolean = false,
+    val adultContentAllowed: Boolean = false,
+    val maximumAge: Int = 18,
+    val allowUnrated: Boolean = true
+) {
+    fun allowsRating(value: String?): Boolean {
+        if (!enabled) return true
+        val rating = value?.trim()?.uppercase().orEmpty()
+        if (rating.isBlank()) return allowUnrated
+        val age = when (rating) {
+            "G", "TV-Y", "TV-G" -> 0
+            "TV-Y7" -> 7
+            "PG", "TV-PG" -> 10
+            "PG-13", "TV-14" -> 13
+            "R", "TV-MA" -> 17
+            "NC-17", "X" -> 18
+            else -> return allowUnrated
+        }
+        return age <= maximumAge
+    }
+}
+
+@Serializable
+data class MediaCollection(
+    val id: String = "",
+    val name: String = "",
+    val items: List<MediaItemSummary> = emptyList()
+)
+
+@Serializable
+data class ProfileBackup(
+    val resumePositions: Map<String, Long> = emptyMap(),
+    val continueWatching: List<ContinueWatchingItem> = emptyList(),
+    val favoriteLiveIds: List<String> = emptyList(),
+    val recentSearches: List<String> = emptyList(),
+    val playbackPreferences: PlaybackPreferences = PlaybackPreferences(),
+    val watchlist: List<MediaItemSummary> = emptyList(),
+    val watchHistory: List<MediaItemSummary> = emptyList(),
+    val epgReminders: List<EPGReminder> = emptyList(),
+    val collections: List<MediaCollection> = emptyList()
+)
+
+@Serializable
+data class AtlasBackup(
+    val schemaVersion: Int = 1,
+    val exportedAtMs: Long = 0L,
+    val profiles: List<UserProfile> = emptyList(),
+    val activeProfileId: String = "default",
+    val profileData: Map<String, ProfileBackup> = emptyMap()
 )
 
 @Immutable

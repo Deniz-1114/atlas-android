@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,22 +21,120 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.ui.theme.AtlasColors
+import app.atlas.tv.ui.theme.AtlasShapes
+import app.atlas.tv.ui.theme.isTvDevice
+
+/** Make single-line text fields escapable with a TV remote, even when the on-screen keyboard is open. */
+@Composable
+fun Modifier.tvTextFieldFocusExit(isTv: Boolean): Modifier {
+    if (!isTv) return this
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    return this.onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val direction = when (event.key) {
+            Key.DirectionDown -> FocusDirection.Down
+            Key.DirectionUp -> FocusDirection.Up
+            else -> null
+        }
+        when {
+            direction != null -> {
+                keyboardController?.hide()
+                if (!focusManager.moveFocus(direction)) focusManager.clearFocus(force = true)
+                true
+            }
+            event.key == Key.Back || event.key == Key.Escape -> {
+                keyboardController?.hide()
+                focusManager.clearFocus(force = true)
+                true
+            }
+            else -> false
+        }
+    }
+}
+
+/** TV text entry stays inert while focused; press Select/Enter to open the keyboard. */
+class TvTextFieldActivation internal constructor(
+    val readOnly: Boolean,
+    val modifier: Modifier
+)
+
+@Composable
+fun rememberTvTextFieldActivation(isTv: Boolean): TvTextFieldActivation {
+    var editing by remember(isTv) { mutableStateOf(!isTv) }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(editing, isTv) {
+        if (isTv && editing) keyboardController?.show()
+    }
+
+    val activationModifier = if (!isTv) Modifier else Modifier
+        .onFocusChanged { state ->
+            if (!state.isFocused) {
+                editing = false
+                keyboardController?.hide()
+            }
+        }
+        .onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val activateKey = event.key == Key.DirectionCenter ||
+                event.key == Key.Enter || event.key == Key.NumPadEnter
+            if (!editing && activateKey) {
+                editing = true
+                true
+            } else if (editing && (event.key == Key.Back || event.key == Key.Escape)) {
+                editing = false
+                keyboardController?.hide()
+                true
+            } else {
+                false
+            }
+        }
+
+    return TvTextFieldActivation(readOnly = isTv && !editing, modifier = activationModifier)
+}
+
+@Composable
+fun Modifier.tvClickable(enabled: Boolean = true, role: Role? = null, onClick: () -> Unit): Modifier {
+    val interactions = remember { MutableInteractionSource() }
+    val useDefaultRipple = !isTvDevice(LocalContext.current)
+    return clickable(
+        enabled = enabled,
+        interactionSource = interactions,
+        indication = if (useDefaultRipple) LocalIndication.current else null,
+        role = role,
+        onClick = onClick
+    )
+}
 
 /**
  * TV & touch-friendly primary/secondary pill button with fast GPU-only focus scale.
@@ -47,7 +147,7 @@ fun TvPillButton(
     icon: ImageVector? = null,
     primary: Boolean = false,
     enabled: Boolean = true,
-    contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -64,18 +164,18 @@ fun TvPillButton(
         else -> Color.White.copy(alpha = 0.10f)
     }
     val borderColor = when {
-        focused -> Color.White
+        focused -> AtlasColors.TextPrimary
         primary -> AtlasColors.Accent
         else -> Color.White.copy(alpha = 0.28f)
     }
     val contentColor = when {
         !enabled -> AtlasColors.TextSecondary
         primary -> AtlasColors.OnAccent
-        else -> Color.White
+        else -> AtlasColors.TextPrimary
     }
 
     Surface(
-        shape = RoundedCornerShape(999.dp),
+        shape = AtlasShapes.Pill,
         color = bgColor,
         border = BorderStroke(if (focused) 2.5.dp else 1.dp, borderColor),
         modifier = modifier
@@ -84,8 +184,12 @@ fun TvPillButton(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clickable(enabled = enabled, onClick = onClick)
+            .tvClickable(enabled = enabled, onClick = onClick)
             .focusable(enabled = enabled)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = text
+            }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -122,7 +226,8 @@ fun TvChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    enabled: Boolean = true
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -138,18 +243,18 @@ fun TvChip(
         else -> AtlasColors.Surface
     }
     val borderColor = when {
-        focused -> Color.White
+        focused -> AtlasColors.TextPrimary
         selected -> AtlasColors.Accent
         else -> AtlasColors.CardBorder
     }
     val fg = when {
         selected -> AtlasColors.OnAccent
-        focused -> Color.White
+        focused -> AtlasColors.TextPrimary
         else -> AtlasColors.TextSecondary
     }
 
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = AtlasShapes.Control,
         color = bg,
         border = BorderStroke(if (focused) 2.dp else 1.dp, borderColor),
         modifier = modifier
@@ -158,12 +263,16 @@ fun TvChip(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .tvClickable(enabled = enabled, onClick = onClick)
             .focusable()
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = if (selected) "$label, seçili" else label
+            }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             if (icon != null) {
                 Icon(
@@ -196,8 +305,8 @@ fun TvIconButton(
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
     iconSize: Dp = 22.dp,
-    tint: Color = Color.White,
-    containerColor: Color = Color.White.copy(alpha = 0.12f)
+    tint: Color = AtlasColors.TextPrimary,
+    containerColor: Color = AtlasColors.TextPrimary.copy(alpha = 0.12f)
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -209,7 +318,7 @@ fun TvIconButton(
     Surface(
         shape = CircleShape,
         color = if (focused) AtlasColors.Accent else containerColor,
-        border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.16f)),
+        border = BorderStroke(if (focused) 2.dp else 1.dp, if (focused) AtlasColors.TextPrimary else AtlasColors.TextPrimary.copy(alpha = 0.16f)),
         modifier = modifier
             .size(size)
             .graphicsLayer {
@@ -217,8 +326,12 @@ fun TvIconButton(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .focusable()
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                this.contentDescription = contentDescription
+            }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -244,7 +357,7 @@ fun TvDialogOptionRow(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    textColor: Color = Color.White
+    textColor: Color = AtlasColors.TextPrimary
 ) {
     var focused by remember { mutableStateOf(false) }
     val bg = when {
@@ -254,22 +367,22 @@ fun TvDialogOptionRow(
     }
 
     Surface(
-        shape = RoundedCornerShape(10.dp),
+        shape = AtlasShapes.Control,
         color = bg,
         border = when {
-            focused -> BorderStroke(2.dp, Color.White)
+            focused -> BorderStroke(2.dp, AtlasColors.TextPrimary)
             selected -> BorderStroke(1.dp, AtlasColors.Accent)
             else -> null
         },
         modifier = modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .focusable()
     ) {
         Text(
             text = text,
-            color = if (focused || selected) Color.White else textColor,
+            color = if (focused || selected) AtlasColors.OnAccent else textColor,
             fontSize = 14.sp,
             fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Normal,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp)

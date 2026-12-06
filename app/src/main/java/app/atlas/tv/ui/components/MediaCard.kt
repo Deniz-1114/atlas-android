@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +48,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import app.atlas.tv.data.ContinueWatchingItem
 import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.ui.theme.AtlasColors
+import app.atlas.tv.ui.theme.AtlasShapes
 import app.atlas.tv.ui.theme.mediaTypeLabel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -81,6 +88,12 @@ fun MediaCard(
             .size(340, 510)
             .build()
     }
+    val accessibleLabel = buildString {
+        append(item.title)
+        if (item.year.isNotBlank()) append(", ${item.year}")
+        append(", ${mediaTypeLabel(item.type)}")
+        if (item.rating > 0.1) append(", puan ${String.format("%.1f", item.rating)}")
+    }
 
     Column(
         modifier = modifier
@@ -90,12 +103,16 @@ fun MediaCard(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .focusable()
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = accessibleLabel
+            }
             .padding(4.dp)
     ) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = AtlasShapes.Poster,
             color = AtlasColors.SurfaceVariant,
             border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
             modifier = Modifier
@@ -159,7 +176,7 @@ fun MediaCard(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = item.title,
-            color = if (focused) Color.White else AtlasColors.TextPrimary,
+            color = AtlasColors.TextPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -281,6 +298,8 @@ fun ContinueWatchingCarousel(
                         }
                         .onFocusChanged { focused = it.isFocused }
                         .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = if (isTv) null else LocalIndication.current,
                             onClick = { onResumeClick(entry) },
                             onLongClick = { onRemoveClick(entry) }
                         )
@@ -288,7 +307,7 @@ fun ContinueWatchingCarousel(
                         .padding(4.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
+                        shape = AtlasShapes.Poster,
                         color = AtlasColors.SurfaceVariant,
                         border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
                         modifier = Modifier
@@ -352,7 +371,7 @@ fun ContinueWatchingCarousel(
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = entry.title,
-                        color = if (focused) Color.White else AtlasColors.TextPrimary,
+                        color = AtlasColors.TextPrimary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -396,7 +415,7 @@ fun HeroBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (isTv) 370.dp else 280.dp)
+            .height(if (isTv) 310.dp else 240.dp)
             .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(AtlasColors.Surface)
@@ -414,8 +433,8 @@ fun HeroBanner(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            AtlasColors.Background.copy(alpha = if (isTv) 0.92f else 0.65f),
-                            AtlasColors.Background.copy(alpha = if (isTv) 0.45f else 0.25f),
+                            AtlasColors.Backdrop.copy(alpha = if (isTv) 0.92f else 0.65f),
+                            AtlasColors.Backdrop.copy(alpha = if (isTv) 0.45f else 0.25f),
                             Color.Transparent
                         )
                     )
@@ -428,8 +447,8 @@ fun HeroBanner(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            AtlasColors.Background.copy(alpha = 0.50f),
-                            AtlasColors.Background.copy(alpha = 0.97f)
+                            AtlasColors.Backdrop.copy(alpha = 0.50f),
+                            AtlasColors.Backdrop.copy(alpha = 0.97f)
                         )
                     )
                 )

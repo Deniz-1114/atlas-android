@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,17 +35,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.OndemandVideo
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -71,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
+import app.atlas.tv.data.ProfileProtection
 import app.atlas.tv.data.CastMember
 import app.atlas.tv.data.DiscoveredSource
 import app.atlas.tv.data.MediaItemSummary
@@ -80,9 +87,11 @@ import app.atlas.tv.data.TMDBEpisode
 import app.atlas.tv.data.TMDBFullDetails
 import app.atlas.tv.ui.components.MediaCarousel
 import app.atlas.tv.ui.components.TvChip
+import app.atlas.tv.ui.components.tvClickable
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
+import app.atlas.tv.ui.theme.AtlasShapes
 import app.atlas.tv.ui.theme.mediaTypeLabel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -94,6 +103,8 @@ import java.io.File
 fun DetailScreen(
     mediaType: String,
     tmdbId: Int,
+    requestedSeason: Int = 0,
+    requestedEpisode: Int = 0,
     isTv: Boolean,
     onBack: () -> Unit,
     onOpenDetails: (MediaItemSummary) -> Unit,
@@ -104,8 +115,13 @@ fun DetailScreen(
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
     val offlineDownloads by app.settings.offlineDownloadsFlow.collectAsState(initial = emptyList())
+    val continueWatching by app.settings.continueWatchingFlow.collectAsState(initial = emptyList())
+    val watchlist by app.settings.watchlistFlow.collectAsState(initial = emptyList())
+    val collections by app.settings.collectionsFlow.collectAsState(initial = emptyList())
+    val profileProtection by app.settings.activeProfileProtectionFlow.collectAsState(initial = ProfileProtection())
 
     var details by remember { mutableStateOf<TMDBFullDetails?>(null) }
+    var showCollectionPicker by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -119,6 +135,7 @@ fun DetailScreen(
 
     var inLibrary by remember { mutableStateOf(false) }
     var resumeMs by remember { mutableStateOf(0L) }
+    var deepLinkPlaybackStarted by remember { mutableStateOf(false) }
     val playFocus = remember { FocusRequester() }
 
     LaunchedEffect(isTv, details?.id) {
@@ -127,13 +144,20 @@ fun DetailScreen(
         }
     }
 
-    LaunchedEffect(mediaType, tmdbId) {
+    LaunchedEffect(mediaType, tmdbId, profileProtection.adultContentAllowed, profileProtection.maximumAge, profileProtection.allowUnrated, profileProtection.enabled) {
         loading = true
+        details = null
         errorMsg = null
         sources = emptyList()
         selectedSource = null
         try {
             val det = app.repository.getDetails(mediaType, tmdbId)
+            if ((det.isAdult == true && !profileProtection.adultContentAllowed) || !profileProtection.allowsRating(det.contentRating)) {
+                details = null
+                errorMsg = "Bu içerik, profilin yaş derecelendirmesi veya derecelendirilmemiş içerik politikası tarafından kısıtlanmıştır. Ayarları değiştirmek için profil PIN'i gerekir."
+                loading = false
+                return@LaunchedEffect
+            }
             details = det
             episodes = det.episodes
             if (det.seasons.isNotEmpty()) {
@@ -163,6 +187,37 @@ fun DetailScreen(
             loading = false
             loadingSources = false
             errorMsg = e.message ?: "Detaylar yüklenemedi"
+        }
+    }
+
+    LaunchedEffect(details?.id, requestedSeason, requestedEpisode) {
+        val det = details ?: return@LaunchedEffect
+        if (requestedSeason > 0 && requestedEpisode > 0 && !deepLinkPlaybackStarted) {
+            val episode = runCatching {
+                app.repository.getSeasonEpisodes(det.id, requestedSeason)
+                    .firstOrNull { it.episodeNumber == requestedEpisode }
+            }.getOrNull()
+            if (episode != null) {
+                deepLinkPlaybackStarted = true
+                onPlay(
+                    PlaybackArgs(
+                        title = det.title,
+                        subtitle = "S${requestedSeason} • E${requestedEpisode}",
+                        mediaType = det.type,
+                        tmdbId = det.id,
+                        originalTitle = det.originalTitle,
+                        year = det.year,
+                        season = requestedSeason,
+                        episode = requestedEpisode,
+                        totalEpisodes = det.seasons.firstOrNull { it.seasonNumber == requestedSeason }?.episodeCount ?: 1,
+                        posterUrl = det.posterUrl,
+                        backdropUrl = det.backdropUrl,
+                        seasonEpisodeCounts = det.seasons.associate { it.seasonNumber to it.episodeCount }.filterValues { it > 0 }
+                    )
+                )
+            } else {
+                Toast.makeText(context, "Bu bölüm bulunamadı; başlık detayları açıldı", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -255,6 +310,23 @@ fun DetailScreen(
 
     val isSeries = det.type == "series" || det.type == "anime" || det.seasons.isNotEmpty()
 
+    fun shareEpisode(episode: TMDBEpisode) {
+        val link = Uri.Builder()
+            .scheme("atlas")
+            .authority("open")
+            .appendQueryParameter("type", det.type)
+            .appendQueryParameter("id", det.id.toString())
+            .appendQueryParameter("season", episode.seasonNumber.toString())
+            .appendQueryParameter("episode", episode.episodeNumber.toString())
+            .build()
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "${det.title} • S${episode.seasonNumber} E${episode.episodeNumber}\\n$link")
+        }
+        runCatching { context.startActivity(Intent.createChooser(intent, "Bölümü Atlas ile paylaş")) }
+            .onFailure { Toast.makeText(context, "Paylaşım açılamadı", Toast.LENGTH_SHORT).show() }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 32.dp)
@@ -279,8 +351,8 @@ fun DetailScreen(
                             Brush.verticalGradient(
                                 listOf(
                                     Color.Black.copy(alpha = 0.35f),
-                                    AtlasColors.Background.copy(alpha = 0.7f),
-                                    AtlasColors.Background
+                                    AtlasColors.Backdrop.copy(alpha = 0.7f),
+                                    AtlasColors.Backdrop
                                 )
                             )
                         )
@@ -349,31 +421,35 @@ fun DetailScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    val epNum = episodes.firstOrNull()?.episodeNumber ?: 1
+                    val resumeEntry = continueWatching.firstOrNull { it.tmdbId == det.id && it.mediaType == det.type }
+                    val epNum = resumeEntry?.episode ?: episodes.firstOrNull()?.episodeNumber ?: 1
+                    val playSeason = resumeEntry?.season ?: selectedSeason
                     val primaryPlayArgs = PlaybackArgs(
                         title = det.title,
-                        subtitle = if (isSeries) "S${selectedSeason} • E${epNum}" else det.year,
+                        subtitle = if (isSeries) "S${playSeason} • E${epNum}" else det.year,
                         mediaType = det.type,
                         tmdbId = det.id,
                         originalTitle = det.originalTitle,
                         year = det.year,
-                        season = selectedSeason,
+                        season = playSeason,
                         episode = epNum,
-                        totalEpisodes = episodes.size.coerceAtLeast(1),
+                        totalEpisodes = resumeEntry?.totalEpisodes ?: episodes.size.coerceAtLeast(1),
                         provider = selectedSource?.providerId.orEmpty(),
                         audio = selectedSource?.audioType.orEmpty(),
                         posterUrl = det.posterUrl,
-                        backdropUrl = det.backdropUrl
+                        backdropUrl = det.backdropUrl,
+                        seasonEpisodeCounts = det.seasons.associate { it.seasonNumber to it.episodeCount }.filterValues { it > 0 }
                     )
 
-                    val resumeText = if (!isSeries && resumeMs > 10_000L) {
-                        val mins = (resumeMs / 60000L)
-                        val secs = (resumeMs / 1000L) % 60L
-                        String.format("Devam Et (%d:%02d)", mins, secs)
-                    } else if (isSeries) {
-                        "1. Bölümü İzle"
-                    } else {
-                        "İzle"
+                    val resumeText = when {
+                        resumeEntry != null -> "Devam Et • S${resumeEntry.season} E${resumeEntry.episode}"
+                        !isSeries && resumeMs > 10_000L -> {
+                            val mins = (resumeMs / 60000L)
+                            val secs = (resumeMs / 1000L) % 60L
+                            String.format("Devam Et (%d:%02d)", mins, secs)
+                        }
+                        isSeries -> "1. Bölümü İzle"
+                        else -> "İzle"
                     }
 
                     TvPillButton(
@@ -383,6 +459,16 @@ fun DetailScreen(
                         onClick = { onPlay(primaryPlayArgs) },
                         modifier = if (isTv) Modifier.focusRequester(playFocus) else Modifier
                     )
+                    if (resumeEntry != null) {
+                        TvPillButton(
+                            text = "Baştan Oynat",
+                            icon = Icons.Default.Refresh,
+                            primary = false,
+                            onClick = {
+                                onPlay(primaryPlayArgs.copy(season = 1, episode = 1, subtitle = if (isSeries) "S1 • E1" else det.year))
+                            }
+                        )
+                    }
 
                     TvPillButton(
                         text = if (inLibrary) "Kitaplıkta" else "Kitaplığa Ekle",
@@ -396,6 +482,49 @@ fun DetailScreen(
                                 } else {
                                     if (app.repository.addToLibrary(summary)) inLibrary = true
                                 }
+                            }
+                        }
+                    )
+
+                    val inWatchlist = watchlist.any { it.id == det.id && it.type == det.type }
+                    TvPillButton(
+                        text = if (inWatchlist) "İzleme Listesinde" else "İzleme Listeme Ekle",
+                        icon = if (inWatchlist) Icons.Default.Check else Icons.Default.Bookmarks,
+                        primary = false,
+                        onClick = { scope.launch { app.settings.toggleWatchlist(summary) } }
+                    )
+                    TvPillButton(
+                        text = "Koleksiyonlara Ekle",
+                        icon = Icons.Default.Add,
+                        primary = false,
+                        onClick = { showCollectionPicker = true }
+                    )
+                    TvPillButton(
+                        text = "İzlendi olarak işaretle",
+                        icon = Icons.Default.Check,
+                        primary = false,
+                        onClick = { scope.launch { app.settings.markWatched(summary) } }
+                    )
+
+                    TvPillButton(
+                        text = "Paylaş",
+                        icon = Icons.Default.Share,
+                        primary = false,
+                        onClick = {
+                            val deepLink = Uri.Builder()
+                                .scheme("atlas")
+                                .authority("open")
+                                .appendQueryParameter("type", det.type)
+                                .appendQueryParameter("id", det.id.toString())
+                                .build()
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, "${det.title}\n$deepLink")
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(shareIntent, "Atlas ile paylaş"))
+                            }.onFailure {
+                                Toast.makeText(context, "Paylaşım açılamadı", Toast.LENGTH_SHORT).show()
                             }
                         }
                     )
@@ -472,7 +601,7 @@ fun DetailScreen(
                 // Discovered Sources Preview
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Kaynaklar:", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Kaynaklar:", color = AtlasColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(modifier = Modifier.width(8.dp))
                     if (loadingSources) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = AtlasColors.Sky)
@@ -510,7 +639,7 @@ fun DetailScreen(
                 Column(modifier = Modifier.padding(top = 18.dp)) {
                     Text(
                         text = "Oyuncular",
-                        color = Color.White,
+                        color = AtlasColors.TextPrimary,
                         fontSize = if (isTv) 20.sp else 18.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp)
@@ -536,7 +665,7 @@ fun DetailScreen(
         if (isSeries && det.seasons.isNotEmpty()) {
             item(key = "seasons") {
                 Column(modifier = Modifier.padding(top = 18.dp, start = if (isTv) 22.dp else 16.dp, end = if (isTv) 22.dp else 16.dp)) {
-                    Text("Bölümler", color = Color.White, fontSize = if (isTv) 20.sp else 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Bölümler", color = AtlasColors.TextPrimary, fontSize = if (isTv) 20.sp else 18.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(det.seasons, key = { it.seasonNumber }) { s ->
@@ -581,7 +710,8 @@ fun DetailScreen(
                         provider = selectedSource?.providerId.orEmpty(),
                         audio = selectedSource?.audioType.orEmpty(),
                         posterUrl = det.posterUrl,
-                        backdropUrl = det.backdropUrl
+                        backdropUrl = det.backdropUrl,
+                        seasonEpisodeCounts = det.seasons.associate { it.seasonNumber to it.episodeCount }.filterValues { it > 0 }
                     )
                     val epDl = offlineDownloads.firstOrNull { it.id == epArgs.resumeKey() }
                     EpisodeRow(
@@ -589,6 +719,7 @@ fun DetailScreen(
                         isTv = isTv,
                         downloadedItem = epDl,
                         onClick = { onPlay(epArgs) },
+                        onShareClick = { shareEpisode(ep) },
                         onDownloadClick = {
                             if (epDl != null && File(epDl.filePath).exists() && File(epDl.filePath).length() > 1024L) {
                                 onPlay(epDl.toPlaybackArgs())
@@ -613,6 +744,45 @@ fun DetailScreen(
                 )
             }
         }
+    }
+
+    if (showCollectionPicker) {
+        AlertDialog(
+            onDismissRequest = { showCollectionPicker = false },
+            title = { Text("Koleksiyonlara ekle") },
+            text = {
+                Column {
+                    if (collections.isEmpty()) {
+                        Text("Henüz koleksiyon yok. Kitaplık bölümünden bir koleksiyon oluşturun.")
+                    } else {
+                        Text("${summary.title} için koleksiyon seçin:", color = AtlasColors.TextSecondary)
+                        LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                            items(collections, key = { it.id }) { collection ->
+                                val containsItem = collection.items.any { it.id == summary.id && it.type == summary.type }
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        if (containsItem) app.settings.removeItemFromCollection(collection.id, summary)
+                                        else app.settings.addItemToCollection(collection.id, summary)
+                                    }
+                                }) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = if (containsItem) Icons.Default.Check else Icons.Default.Add,
+                                            contentDescription = null
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(collection.name)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCollectionPicker = false }) { Text("Bitti") }
+            }
+        )
     }
 }
 
@@ -640,7 +810,7 @@ private fun CastMemberCard(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .focusable()
             .padding(4.dp)
     ) {
@@ -666,7 +836,7 @@ private fun CastMemberCard(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = member.name,
-            color = if (focused) Color.White else AtlasColors.TextPrimary,
+            color = AtlasColors.TextPrimary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
@@ -692,6 +862,7 @@ private fun EpisodeRow(
     isTv: Boolean,
     downloadedItem: OfflineDownloadItem?,
     onClick: () -> Unit,
+    onShareClick: () -> Unit,
     onDownloadClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -709,7 +880,7 @@ private fun EpisodeRow(
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = AtlasShapes.Control,
         color = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
         border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
         modifier = Modifier
@@ -720,7 +891,7 @@ private fun EpisodeRow(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .focusable()
     ) {
         Row(
@@ -754,7 +925,7 @@ private fun EpisodeRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "${episode.episodeNumber}. ${episode.name.ifBlank { "Bölüm ${episode.episodeNumber}" }}",
-                    color = Color.White,
+                    color = AtlasColors.TextPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -771,6 +942,14 @@ private fun EpisodeRow(
                     )
                 }
             }
+            Spacer(modifier = Modifier.width(6.dp))
+            TvIconButton(
+                icon = Icons.Default.Share,
+                contentDescription = "Bölümü paylaş",
+                onClick = onShareClick,
+                size = 36.dp,
+                iconSize = 18.dp
+            )
             if (!isTv) {
                 Spacer(modifier = Modifier.width(6.dp))
                 TvIconButton(

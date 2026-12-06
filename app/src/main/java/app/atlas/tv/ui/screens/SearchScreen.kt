@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -63,13 +64,21 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
+import app.atlas.tv.data.ProfileProtection
 import app.atlas.tv.data.MediaItemSummary
+import app.atlas.tv.ui.components.AtlasStateMessage
 import app.atlas.tv.ui.components.MediaCard
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.rememberTvTextFieldActivation
 import app.atlas.tv.ui.theme.AtlasColors
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 @Composable
 fun SearchScreen(
@@ -82,26 +91,64 @@ fun SearchScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val recentSearches by app.settings.recentSearchesFlow.collectAsState(initial = emptyList())
+    val profileProtection by app.settings.activeProfileProtectionFlow.collectAsState(initial = ProfileProtection())
 
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("all") }
     var results by remember { mutableStateOf<List<MediaItemSummary>>(emptyList()) }
     var trendingPreview by remember { mutableStateOf<List<MediaItemSummary>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    var checkingSources by remember { mutableStateOf(false) }
+    var sourceAvailability by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var onlyPlayable by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var textFocused by remember { mutableStateOf(false) }
 
     val filterFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
+    val searchFieldActivation = rememberTvTextFieldActivation(isTv)
 
     LaunchedEffect(Unit) {
         trendingPreview = runCatching { app.repository.getHome().trending }.getOrDefault(emptyList())
     }
 
-    val displayedItems = remember(query, results, trendingPreview, typeFilter) {
+    val displayedItems = remember(query, results, trendingPreview, typeFilter, onlyPlayable, sourceAvailability, profileProtection.adultContentAllowed) {
         val source = if (query.trim().length >= 2) results else trendingPreview
-        if (typeFilter == "all") source
-        else source.filter { it.type.equals(typeFilter, ignoreCase = true) }
+        val allowed = if (profileProtection.adultContentAllowed) source else source.filterNot { it.isAdult == true }
+        val typed = if (typeFilter == "all") allowed
+        else allowed.filter { it.type.equals(typeFilter, ignoreCase = true) }
+        if (onlyPlayable && query.trim().length >= 2) typed.filter { sourceAvailability["${it.type}:${it.id}"] == true } else typed
+    }
+
+    LaunchedEffect(onlyPlayable, results) {
+        if (!onlyPlayable || query.trim().length < 2) {
+            checkingSources = false
+            return@LaunchedEffect
+        }
+        val pending = results.take(20).filter { "${it.type}:${it.id}" !in sourceAvailability }
+        if (pending.isEmpty()) return@LaunchedEffect
+        checkingSources = true
+        try {
+            val semaphore = Semaphore(4)
+            val checked = coroutineScope {
+                pending.map { item ->
+                    async {
+                        semaphore.withPermit {
+                            val key = "${item.type}:${item.id}"
+                            val playable = runCatching {
+                                app.repository.discoverSources(
+                                    item.type, item.id, item.title, item.originalTitle, item.year, 1, 1
+                                ).isNotEmpty()
+                            }.getOrDefault(false)
+                            key to playable
+                        }
+                    }
+                }.awaitAll().toMap()
+            }
+            sourceAvailability = sourceAvailability + checked
+        } finally {
+            checkingSources = false
+        }
     }
 
     fun exitSearchFieldToResults() {
@@ -167,7 +214,7 @@ fun SearchScreen(
         ) {
             Text(
                 text = "Ara",
-                color = Color.White,
+                color = AtlasColors.TextPrimary,
                 fontSize = if (isTv) 24.sp else 22.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -199,6 +246,7 @@ fun SearchScreen(
         ) {
             OutlinedTextField(
                 value = query,
+                readOnly = searchFieldActivation.readOnly,
                 onValueChange = { query = it },
                 placeholder = { Text("Film, dizi veya anime ara...", color = AtlasColors.TextSecondary) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AtlasColors.TextSecondary) },
@@ -243,18 +291,19 @@ fun SearchScreen(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = AtlasColors.Accent,
                     unfocusedBorderColor = AtlasColors.CardBorder,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    focusedTextColor = AtlasColors.TextPrimary,
+                    unfocusedTextColor = AtlasColors.TextPrimary,
                     focusedContainerColor = AtlasColors.Surface,
                     unfocusedContainerColor = AtlasColors.Surface
                 ),
                 modifier = Modifier
                     .weight(1f)
+                    .then(searchFieldActivation.modifier)
                     .onFocusChanged { textFocused = it.isFocused }
                     .onPreviewKeyEvent { ev ->
                         if (isTv && ev.type == KeyEventType.KeyDown) {
                             when (ev.key) {
-                                Key.DirectionDown, Key.Escape -> {
+                                Key.DirectionDown, Key.Escape, Key.Back -> {
                                     exitSearchFieldToResults()
                                     true
                                 }
@@ -296,19 +345,29 @@ fun SearchScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                "all" to "Tümü",
-                "movie" to "Filmler",
-                "series" to "Diziler",
-                "anime" to "Animeler"
-            ).forEachIndexed { idx, (key, label) ->
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(end = 12.dp)) {
+            items(listOf("all" to "Tümü", "movie" to "Filmler", "series" to "Diziler", "anime" to "Animeler"), key = { it.first }) { (key, label) ->
                 TvChip(
                     label = label,
                     selected = typeFilter == key,
                     onClick = { typeFilter = key },
-                    modifier = if (idx == 0) Modifier.focusRequester(filterFocus) else Modifier
+                    modifier = if (key == "all") Modifier.focusRequester(filterFocus) else Modifier
                 )
+            }
+            item {
+                TvChip(
+                    label = if (onlyPlayable) "Kaynağı var" else "Oynatılabilir",
+                    selected = onlyPlayable,
+                    onClick = { onlyPlayable = !onlyPlayable }
+                )
+            }
+            if (checkingSources) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = AtlasColors.Accent, strokeWidth = 2.dp)
+                        Text("Kontrol ediliyor", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                    }
+                }
             }
         }
 
@@ -343,27 +402,30 @@ fun SearchScreen(
             Spacer(modifier = Modifier.height(10.dp))
         }
 
-        if (searching) {
+        if (searching || checkingSources) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = AtlasColors.Accent)
             }
         } else if (errorMsg != null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(errorMsg.orEmpty(), color = AtlasColors.Error)
-            }
+            AtlasStateMessage(
+                title = "Arama tamamlanamadı",
+                message = errorMsg.orEmpty(),
+                isError = true,
+                actionLabel = "Aramayı Temizle",
+                onAction = { query = "" }
+            )
         } else if (displayedItems.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    if (query.trim().length < 2) "TMDB üzerinden film, dizi veya anime aramak için en az 2 harf yazın."
-                    else "Sonuç bulunamadı.",
-                    color = AtlasColors.TextSecondary
-                )
-            }
+            AtlasStateMessage(
+                title = if (query.trim().length < 2) "Aramaya başlayın" else "Sonuç bulunamadı",
+                message = if (query.trim().length < 2) "Film, dizi veya anime aramak için en az iki harf yazın." else "“${query.trim()}” için eşleşme bulunamadı.",
+                actionLabel = if (query.isNotBlank()) "Aramayı Temizle" else null,
+                onAction = if (query.isNotBlank()) ({ query = "" }) else null
+            )
         } else {
             if (query.trim().length < 2) {
                 Text(
                     text = "Trend Olanlar",
-                    color = Color.White,
+                    color = AtlasColors.TextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(bottom = 8.dp)

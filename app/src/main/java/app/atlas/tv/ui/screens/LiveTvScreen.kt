@@ -1,5 +1,8 @@
 package app.atlas.tv.ui.screens
 
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -9,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,10 +23,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -33,6 +43,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
@@ -46,6 +58,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -77,19 +90,48 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.atlas.tv.AtlasApp
 import app.atlas.tv.data.ChannelNowNext
+import app.atlas.tv.data.EPGChannelSchedule
+import app.atlas.tv.data.EPGProgramme
+import app.atlas.tv.data.EPGReminder
 import app.atlas.tv.data.LiveChannel
 import app.atlas.tv.data.PlaybackArgs
+import app.atlas.tv.ui.components.AtlasStateMessage
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.rememberTvTextFieldActivation
+import app.atlas.tv.ui.components.tvTextFieldFocusExit
 import app.atlas.tv.ui.theme.AtlasColors
+import app.atlas.tv.ui.theme.AtlasShapes
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.DateFormat
+import java.util.Date
+
+private data class OfficialLivePage(val name: String, val url: String)
+
+private val OFFICIAL_LIVE_PAGES = listOf(
+    OfficialLivePage("Kanal D", "https://www.kanald.com.tr/canli-yayin"),
+    OfficialLivePage("ATV", "https://www.atv.com.tr/canli-yayin"),
+    OfficialLivePage("TV8", "https://www.tv8.com.tr/canli-yayin"),
+    OfficialLivePage("Show TV", "https://www.showtv.com.tr/canli-yayin"),
+    OfficialLivePage("Star TV", "https://www.startv.com.tr/canli-yayin"),
+    OfficialLivePage("NOW", "https://www.nowtv.com.tr/canli-yayin"),
+    OfficialLivePage("TRT 1", "https://www.tabii.com/tr/watch/live/trt1"),
+    OfficialLivePage("Kanal 7", "https://www.kanal7.com/canli-izle"),
+    OfficialLivePage("CNN Türk", "https://www.cnnturk.com/canli-yayin"),
+    OfficialLivePage("TRT Haber", "https://www.trthaber.com/canli-yayin-izle.html"),
+    OfficialLivePage("Halk TV", "https://halktv.com.tr/canli-yayin"),
+    OfficialLivePage("Beyaz TV", "https://www.beyaztv.com.tr/canli-yayin")
+)
 
 @Composable
 fun LiveTvScreen(
@@ -104,10 +146,16 @@ fun LiveTvScreen(
     var channels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
     var epgMap by remember { mutableStateOf<Map<String, ChannelNowNext>>(emptyMap()) }
     val favoriteIds by app.settings.favoriteLiveIdsFlow.collectAsState(initial = emptySet())
+    val epgReminders by app.settings.epgRemindersFlow.collectAsState(initial = emptyList())
     var selectedGroup by remember { mutableStateOf("Tümü") }
     var query by remember { mutableStateOf("") }
     var showTvSearch by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
+    var showGuide by remember { mutableStateOf(false) }
+    var selectedOfficialPage by remember { mutableStateOf<OfficialLivePage?>(null) }
+    var guideLoading by remember { mutableStateOf(false) }
+    var guideSchedules by remember { mutableStateOf<List<EPGChannelSchedule>>(emptyList()) }
+    var guideQuery by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
@@ -115,6 +163,8 @@ fun LiveTvScreen(
     val searchFieldFocus = remember { FocusRequester() }
     val firstGroupFocus = remember { FocusRequester() }
     val firstChannelFocus = remember { FocusRequester() }
+    val channelSearchActivation = rememberTvTextFieldActivation(isTv)
+    val guideSearchActivation = rememberTvTextFieldActivation(isTv)
 
     LaunchedEffect(showTvSearch) {
         if (isTv && showTvSearch) {
@@ -141,6 +191,15 @@ fun LiveTvScreen(
             errorMsg = e.message ?: "Canlı TV kanalları yüklenemedi"
         } finally {
             loading = false
+        }
+    }
+
+    fun loadGuide() {
+        if (guideLoading) return
+        guideLoading = true
+        scope.launch {
+            guideSchedules = runCatching { app.repository.getLiveGuide(16) }.getOrDefault(emptyList())
+            guideLoading = false
         }
     }
 
@@ -200,7 +259,7 @@ fun LiveTvScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.LiveTv, contentDescription = null, tint = AtlasColors.Accent)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Canlı TV", color = Color.White, fontSize = if (isTv) 24.sp else 22.sp, fontWeight = FontWeight.Bold)
+                Text("Canlı TV", color = AtlasColors.TextPrimary, fontSize = if (isTv) 24.sp else 22.sp, fontWeight = FontWeight.Bold)
                 if (channels.isNotEmpty()) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("(${filtered.size})", color = AtlasColors.TextSecondary, fontSize = 14.sp)
@@ -225,6 +284,15 @@ fun LiveTvScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
                     )
                 }
+                TvPillButton(
+                    text = "Program Rehberi",
+                    icon = Icons.Default.LiveTv,
+                    primary = false,
+                    onClick = {
+                        showGuide = true
+                        if (guideSchedules.isEmpty()) loadGuide()
+                    }
+                )
                 TvIconButton(
                     icon = Icons.Default.Refresh,
                     contentDescription = "Yenile",
@@ -244,6 +312,7 @@ fun LiveTvScreen(
             ) {
                 OutlinedTextField(
                     value = query,
+                    readOnly = channelSearchActivation.readOnly,
                     onValueChange = { query = it },
                     placeholder = { Text("Kanal ara...", color = AtlasColors.TextSecondary) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AtlasColors.TextSecondary) },
@@ -264,19 +333,20 @@ fun LiveTvScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = AtlasColors.Accent,
                         unfocusedBorderColor = AtlasColors.CardBorder,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = AtlasColors.TextPrimary,
+                        unfocusedTextColor = AtlasColors.TextPrimary,
                         focusedContainerColor = AtlasColors.Surface,
                         unfocusedContainerColor = AtlasColors.Surface
                     ),
                     modifier = Modifier
                         .weight(1f)
                         .focusRequester(searchFieldFocus)
+                        .then(channelSearchActivation.modifier)
                         .onFocusChanged { searchFocused = it.isFocused }
                         .onPreviewKeyEvent { ev ->
                             if (isTv && ev.type == KeyEventType.KeyDown) {
                                 when (ev.key) {
-                                    Key.DirectionDown, Key.Escape -> {
+                                    Key.DirectionDown, Key.Escape, Key.Back -> {
                                         exitChannelSearchToGrid()
                                         true
                                     }
@@ -332,15 +402,40 @@ fun LiveTvScreen(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            "Resmi Canlı Yayınlar · Uygulama içinde",
+            color = AtlasColors.TextSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(end = 8.dp)
+        ) {
+            items(OFFICIAL_LIVE_PAGES, key = OfficialLivePage::name) { page ->
+                TvChip(
+                    label = page.name,
+                    selected = false,
+                    icon = Icons.Default.PlayArrow,
+                    onClick = { selectedOfficialPage = page }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (loading && channels.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = AtlasColors.Accent)
             }
         } else if (errorMsg != null && channels.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(errorMsg.orEmpty(), color = AtlasColors.Error)
-            }
+            AtlasStateMessage(
+                title = "Canlı TV yüklenemedi",
+                message = errorMsg.orEmpty(),
+                isError = true,
+                actionLabel = "Yeniden Dene",
+                onAction = { scope.launch { loadLive() } }
+            )
         } else if (selectedGroup == "Favoriler" && filtered.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -380,6 +475,26 @@ fun LiveTvScreen(
                         isTv = isTv,
                         isFavorite = favoriteIds.contains(ch.id),
                         onToggleFavorite = { scope.launch { app.settings.toggleFavoriteLiveChannel(ch.id) } },
+                        reminderIds = epgReminders.map { it.id }.toSet(),
+                        onToggleReminder = { programme ->
+                            val reminderId = "${ch.id}:${programme.startUnix}"
+                            scope.launch {
+                                if (epgReminders.any { it.id == reminderId }) {
+                                    app.settings.removeEPGReminder(reminderId)
+                                } else {
+                                    app.settings.addEPGReminder(
+                                        EPGReminder(
+                                            id = reminderId,
+                                            channelId = ch.id,
+                                            channelName = ch.name,
+                                            programmeTitle = programme.title,
+                                            description = programme.description,
+                                            startUnix = programme.startUnix
+                                        )
+                                    )
+                                }
+                            }
+                        },
                         modifier = if (idx == 0) Modifier.focusRequester(firstChannelFocus) else Modifier,
                         onClick = {
                             onPlayChannel(
@@ -397,6 +512,252 @@ fun LiveTvScreen(
             }
         }
     }
+
+    if (showGuide) {
+        Dialog(
+            onDismissRequest = { showGuide = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize().padding(if (isTv) 20.dp else 8.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = AtlasColors.Background,
+                border = BorderStroke(1.dp, AtlasColors.CardBorder)
+            ) {
+                Column(modifier = Modifier.fillMaxSize().padding(if (isTv) 18.dp else 12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Program Rehberi", color = AtlasColors.TextPrimary, fontSize = if (isTv) 22.sp else 19.sp, fontWeight = FontWeight.Bold)
+                            Text("6 saatlik zaman çizelgesi • programa dokunarak hatırlatıcı kurun", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                        }
+                        TvPillButton(text = "Yenile", icon = Icons.Default.Refresh, onClick = { loadGuide() })
+                        TvIconButton(
+                            icon = Icons.Default.Close,
+                            contentDescription = "Rehberi kapat",
+                            onClick = { showGuide = false },
+                            size = 40.dp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = guideQuery,
+                        readOnly = guideSearchActivation.readOnly,
+                        onValueChange = { guideQuery = it.take(80) },
+                        modifier = Modifier.fillMaxWidth().then(guideSearchActivation.modifier).tvTextFieldFocusExit(isTv),
+                        singleLine = true,
+                        label = { Text("Program, kanal veya kategori ara") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Program rehberinde ara") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AtlasColors.Accent,
+                            unfocusedBorderColor = AtlasColors.CardBorder,
+                            focusedTextColor = AtlasColors.TextPrimary,
+                            unfocusedTextColor = AtlasColors.TextPrimary,
+                            focusedLabelColor = AtlasColors.Accent,
+                            unfocusedLabelColor = AtlasColors.TextSecondary
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    when {
+                        guideLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = AtlasColors.Accent)
+                        }
+                        guideSchedules.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("EPG programı bulunamadı. Rehberi yenileyerek tekrar deneyin.", color = AtlasColors.TextSecondary)
+                        }
+                        else -> {
+                            val windowStart = (nowSec / 3600L) * 3600L
+                            val timelineWidth = 720.dp
+                            val nowOffsetDp = (((nowSec - windowStart) / 60.0).coerceIn(0.0, 360.0) * 2.0).dp
+                            val timelineScrollState = rememberScrollState()
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Kanallar", modifier = Modifier.width(140.dp), color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                                    Row(modifier = Modifier.weight(1f).horizontalScroll(timelineScrollState)) {
+                                        (0 until 6).forEach { hour ->
+                                            val tick = windowStart + hour * 3600L
+                                            val label = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(tick * 1000L))
+                                            Box(modifier = Modifier.width(120.dp).padding(vertical = 6.dp)) {
+                                                Text(label, color = AtlasColors.Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
+                                }
+                                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    items(
+                                        guideSchedules.filter { schedule ->
+                                            val channel = channels.firstOrNull { it.id == schedule.channelId || it.key == schedule.channelKey }
+                                            val categoryMatch = when (selectedGroup) {
+                                                "Tümü" -> true
+                                                "Favoriler" -> channel?.let { favoriteIds.contains(it.id) } == true
+                                                else -> schedule.group.equals(selectedGroup, ignoreCase = true)
+                                            }
+                                            val textMatch = guideQuery.isBlank() || schedule.channelName.contains(guideQuery, true) ||
+                                                schedule.group.contains(guideQuery, true) || schedule.programmes.any {
+                                                    it.title.contains(guideQuery, true) || it.description.contains(guideQuery, true)
+                                                }
+                                            categoryMatch && textMatch
+                                        },
+                                        key = { it.channelId }
+                                    ) { schedule ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().height(82.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.width(140.dp).padding(end = 8.dp).clickable {
+                                                    showGuide = false
+                                                    selectedGroup = if (schedule.group in groups) schedule.group else "Tümü"
+                                                    query = schedule.channelName
+                                                    showTvSearch = true
+                                                    scope.launch {
+                                                        delay(120)
+                                                        runCatching { firstChannelFocus.requestFocus() }
+                                                    }
+                                                }
+                                            ) {
+                                                Text(schedule.channelName, color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                if (schedule.group.isNotBlank()) Text(schedule.group, color = AtlasColors.TextSecondary, fontSize = 10.sp, maxLines = 1)
+                                            }
+                                            Box(modifier = Modifier.weight(1f).horizontalScroll(timelineScrollState).height(78.dp)) {
+                                                Box(modifier = Modifier.width(timelineWidth).height(78.dp)) {
+                                                    (0..6).forEach { hour ->
+                                                        Box(
+                                                            modifier = Modifier.offset(x = (hour * 120).dp).width(1.dp).height(78.dp)
+                                                                .background(AtlasColors.CardBorder.copy(alpha = 0.7f))
+                                                        )
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.offset(x = nowOffsetDp).width(2.dp).height(78.dp)
+                                                            .background(AtlasColors.Accent.copy(alpha = 0.9f))
+                                                    )
+                                                    schedule.programmes.filter { programme ->
+                                                        guideQuery.isBlank() || schedule.channelName.contains(guideQuery, true) ||
+                                                            schedule.group.contains(guideQuery, true) || programme.title.contains(guideQuery, true) ||
+                                                            programme.description.contains(guideQuery, true)
+                                                    }.forEach { programme ->
+                                                        val leftMinutes = ((programme.startUnix - windowStart) / 60.0).coerceAtLeast(0.0)
+                                                        val rightMinutes = ((programme.stopUnix - windowStart) / 60.0).coerceAtMost(360.0)
+                                                        val minutes = rightMinutes - leftMinutes
+                                                        if (minutes > 0) {
+                                                            val reminderId = "${schedule.channelId}:${programme.startUnix}"
+                                                            val isReminderSet = epgReminders.any { it.id == reminderId }
+                                                            val startTime = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(programme.startUnix * 1000L))
+                                                            val endTime = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(programme.stopUnix * 1000L))
+                                                            Surface(
+                                                                modifier = Modifier.offset(x = (leftMinutes * 2).dp, y = 4.dp)
+                                                                    .width((minutes * 2).dp.coerceAtLeast(38.dp)).height(70.dp)
+                                                                    .padding(horizontal = 2.dp)
+                                                                    .clickable {
+                                                                        scope.launch {
+                                                                            if (isReminderSet) app.settings.removeEPGReminder(reminderId)
+                                                                            else app.settings.addEPGReminder(
+                                                                                EPGReminder(
+                                                                                    id = reminderId,
+                                                                                    channelId = schedule.channelId,
+                                                                                    channelName = schedule.channelName,
+                                                                                    programmeTitle = programme.title,
+                                                                                    description = programme.description,
+                                                                                    startUnix = programme.startUnix
+                                                                                )
+                                                                            )
+                                                                        }
+                                                                    },
+                                                                color = if (isReminderSet) AtlasColors.Accent.copy(alpha = 0.32f) else AtlasColors.SurfaceVariant,
+                                                                shape = RoundedCornerShape(8.dp),
+                                                                border = BorderStroke(1.dp, if (isReminderSet) AtlasColors.Accent else AtlasColors.CardBorder)
+                                                            ) {
+                                                                Column(modifier = Modifier.padding(6.dp)) {
+                                                                    Text("$startTime–$endTime", color = AtlasColors.Sky, fontSize = 9.sp, maxLines = 1)
+                                                                    Text(programme.title, color = AtlasColors.TextPrimary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                                    Text(if (isReminderSet) "● Hatırlatılıyor" else "Hatırlatmak için seç", color = AtlasColors.TextSecondary, fontSize = 9.sp, maxLines = 1)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    selectedOfficialPage?.let { page ->
+        var pageWebView by remember(page.url) { mutableStateOf<WebView?>(null) }
+        BackHandler {
+            val webView = pageWebView
+            if (webView?.canGoBack() == true) webView.goBack() else selectedOfficialPage = null
+        }
+        Dialog(
+            onDismissRequest = { selectedOfficialPage = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize().padding(if (isTv) 16.dp else 6.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = AtlasColors.Background,
+                border = BorderStroke(1.dp, AtlasColors.CardBorder)
+            ) {
+                Column(modifier = Modifier.fillMaxSize().padding(if (isTv) 14.dp else 8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(page.name, color = AtlasColors.TextPrimary, fontSize = if (isTv) 20.sp else 17.sp, fontWeight = FontWeight.Bold)
+                            Text("Resmi canlı yayın · uygulama içinde", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                        }
+                        TvPillButton(
+                            text = "Yenile",
+                            icon = Icons.Default.Refresh,
+                            onClick = { pageWebView?.reload() }
+                        )
+                        TvIconButton(
+                            icon = Icons.Default.Close,
+                            contentDescription = "Yayını kapat",
+                            onClick = { selectedOfficialPage = null },
+                            size = 40.dp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        factory = { viewContext ->
+                            WebView(viewContext).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.mediaPlaybackRequiresUserGesture = false
+                                webViewClient = WebViewClient()
+                                webChromeClient = WebChromeClient()
+                                pageWebView = this
+                                loadUrl(page.url)
+                            }
+                        },
+                        update = { }
+                    )
+                }
+            }
+        }
+        DisposableEffect(page.url) {
+            onDispose {
+                pageWebView?.apply {
+                    stopLoading()
+                    destroy()
+                }
+                pageWebView = null
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -408,6 +769,8 @@ private fun LiveChannelCard(
     isTv: Boolean,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    reminderIds: Set<String>,
+    onToggleReminder: (EPGProgramme) -> Unit,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -426,7 +789,7 @@ private fun LiveChannelCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = AtlasShapes.Card,
         color = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
         border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
         modifier = modifier
@@ -437,6 +800,8 @@ private fun LiveChannelCard(
             }
             .onFocusChanged { focused = it.isFocused }
             .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = if (isTv) null else LocalIndication.current,
                 onClick = onClick,
                 onLongClick = onToggleFavorite
             )
@@ -451,7 +816,7 @@ private fun LiveChannelCard(
                     modifier = Modifier
                         .size(if (isTv) 54.dp else 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.08f)),
+                        .background(AtlasColors.TextPrimary.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
                     AsyncImage(
@@ -467,7 +832,7 @@ private fun LiveChannelCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = channel.name,
-                        color = Color.White,
+                        color = AtlasColors.TextPrimary,
                         fontSize = if (isTv) 16.sp else 15.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -524,13 +889,25 @@ private fun LiveChannelCard(
                 }
                 epg.next?.let { nxt ->
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Sonra: ${nxt.title}",
-                        color = AtlasColors.TextSecondary,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "Sonra: ${nxt.title}",
+                            color = AtlasColors.TextSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TvIconButton(
+                            icon = if ("${channel.id}:${nxt.startUnix}" in reminderIds) Icons.Default.NotificationsActive else Icons.Default.Notifications,
+                            contentDescription = if ("${channel.id}:${nxt.startUnix}" in reminderIds) "Hatırlatmayı kaldır" else "Programı hatırlat",
+                            onClick = { onToggleReminder(nxt) },
+                            size = 30.dp,
+                            iconSize = 16.dp,
+                            tint = if ("${channel.id}:${nxt.startUnix}" in reminderIds) AtlasColors.AccentGold else AtlasColors.TextSecondary,
+                            containerColor = Color.Transparent
+                        )
+                    }
                 }
             }
         }

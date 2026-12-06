@@ -43,6 +43,8 @@ class AtlasServerService : Service() {
 
         val host = intent?.getStringExtra(EXTRA_HOST) ?: "127.0.0.1"
         val port = intent?.getIntExtra(EXTRA_PORT, 8085) ?: 8085
+        val username = intent?.getStringExtra(EXTRA_LAN_USERNAME).orEmpty()
+        val password = intent?.getStringExtra(EXTRA_LAN_PASSWORD).orEmpty()
 
         val notif = buildNotification("Atlas sunucusu başlatılıyor ($host:$port)...")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -56,7 +58,7 @@ class AtlasServerService : Service() {
                 if (Mobile.isRunning()) {
                     Mobile.stopServer()
                 }
-                Mobile.startServer(filesDir.absolutePath, host, port.toLong())
+                Mobile.startServerWithAuth(filesDir.absolutePath, host, port.toLong(), username, password)
                 val lan = Mobile.getLANURL()
                 val base = Mobile.getBaseURL()
                 _state.value = ServerStatus(
@@ -158,16 +160,20 @@ class AtlasServerService : Service() {
         const val ACTION_STOP = "app.atlas.tv.action.STOP_SERVER"
         const val EXTRA_HOST = "host"
         const val EXTRA_PORT = "port"
+        const val EXTRA_LAN_USERNAME = "lan_username"
+        const val EXTRA_LAN_PASSWORD = "lan_password"
 
         private val _state = MutableStateFlow(ServerStatus())
         val state: StateFlow<ServerStatus> = _state
 
-        fun start(context: Context, bindLan: Boolean, port: Int) {
+        fun start(context: Context, bindLan: Boolean, port: Int, username: String = "", password: String = "") {
             val host = if (bindLan) "0.0.0.0" else "127.0.0.1"
             val intent = Intent(context, AtlasServerService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_HOST, host)
                 putExtra(EXTRA_PORT, port)
+                putExtra(EXTRA_LAN_USERNAME, username)
+                putExtra(EXTRA_LAN_PASSWORD, password)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

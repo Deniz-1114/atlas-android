@@ -2,11 +2,15 @@ package app.atlas.tv.ui.screens
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.os.Build
 import android.view.WindowManager
+import android.util.TypedValue
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -60,6 +64,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +74,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +105,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
@@ -113,6 +120,7 @@ import app.atlas.tv.AtlasApp
 import app.atlas.tv.data.DiscoveredSource
 import app.atlas.tv.data.LiveSourceInfo
 import app.atlas.tv.data.PlaybackArgs
+import app.atlas.tv.data.PlaybackPreferences
 import app.atlas.tv.ui.components.TvDialogOptionRow
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
@@ -136,6 +144,9 @@ private enum class AspectRatioMode(val label: String, val resizeMode: Int) {
 
 private val SPEED_OPTIONS = listOf(1.0f, 1.25f, 1.5f, 2.0f, 0.75f)
 
+private fun sourceReliabilityScore(feedback: app.atlas.tv.data.SourceReliability?): Double =
+    feedback?.let { (it.working + 1.0) / (it.working + it.problems + 2.0) } ?: 0.5
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -151,6 +162,9 @@ fun PlayerScreen(
     val context = LocalContext.current
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
+    val playbackPreferences by app.settings.playbackPreferencesFlow.collectAsState(initial = PlaybackPreferences())
+    val sourceReliability by app.settings.sourceReliabilityFlow.collectAsState(initial = emptyMap())
+    var sourceSuccessRecorded by remember { mutableStateOf(false) }
 
     var currentArgs by remember { mutableStateOf(initialArgs) }
     var reloadNonce by remember { mutableIntStateOf(0) }
@@ -183,10 +197,33 @@ fun PlayerScreen(
     var availableLiveSources by remember { mutableStateOf<List<LiveSourceInfo>>(emptyList()) }
     var loadingSources by remember { mutableStateOf(false) }
     var selectedSubLang by remember { mutableStateOf("tr") }
+    var autoPlayNextEpisode by remember { mutableStateOf(true) }
+    val autoPlayNextEpisodeState by rememberUpdatedState(autoPlayNextEpisode)
     var showNextCountdown by remember { mutableStateOf(false) }
     var nextCountdownSec by remember { mutableIntStateOf(5) }
     val playPauseFocus = remember { FocusRequester() }
     val nextNowFocus = remember { FocusRequester() }
+
+    LaunchedEffect(playbackPreferences) {
+        playbackSpeed = playbackPreferences.speed
+        aspectMode = AspectRatioMode.entries.firstOrNull { it.name == playbackPreferences.aspectMode } ?: AspectRatioMode.FIT
+        selectedSubLang = playbackPreferences.subtitleLanguage
+        autoPlayNextEpisode = playbackPreferences.autoPlayNextEpisode
+        if (!autoPlayNextEpisode) showNextCountdown = false
+    }
+
+    LaunchedEffect(currentArgs.tmdbId, currentArgs.mediaType) {
+        if (currentArgs.tmdbId > 0 && currentArgs.mediaType != "movie" && currentArgs.seasonEpisodeCounts.isEmpty()) {
+            val details = runCatching { app.repository.getDetails(currentArgs.mediaType, currentArgs.tmdbId) }.getOrNull()
+            val counts = details?.seasons.orEmpty().associate { it.seasonNumber to it.episodeCount }.filterValues { it > 0 }
+            if (counts.isNotEmpty()) {
+                currentArgs = currentArgs.copy(
+                    totalEpisodes = counts[currentArgs.season] ?: currentArgs.totalEpisodes,
+                    seasonEpisodeCounts = counts
+                )
+            }
+        }
+    }
 
     LaunchedEffect(isPlaying) {
         onPlaybackStateForPip(isPlaying)
@@ -201,13 +238,13 @@ fun PlayerScreen(
     }
 
     fun playNextEpisodeNow() {
+        val nextArgs = currentArgs.nextEpisode() ?: run {
+            showNextCountdown = false
+            return
+        }
         showNextCountdown = false
         introSkippedThisEpisode = false
-        val nextEp = currentArgs.episode + 1
-        currentArgs = currentArgs.copy(
-            episode = nextEp,
-            subtitle = "S${currentArgs.season} • E$nextEp"
-        )
+        currentArgs = nextArgs
     }
 
     fun zapLiveChannel(delta: Int) {
@@ -299,6 +336,40 @@ fun PlayerScreen(
             }
     }
 
+    fun buildLocalSubtitleConfiguration(): MediaItem.SubtitleConfiguration? {
+        val rawUri = playbackPreferences.localSubtitleUri
+        if (rawUri.isBlank()) return null
+        val uri = runCatching { Uri.parse(rawUri) }.getOrNull() ?: return null
+        val contentType = runCatching { context.contentResolver.getType(uri).orEmpty().lowercase() }.getOrDefault("")
+        val extension = uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        val mimeType = when {
+            extension == "srt" || contentType.contains("subrip") -> MimeTypes.APPLICATION_SUBRIP
+            extension == "vtt" || contentType.contains("vtt") -> MimeTypes.TEXT_VTT
+            else -> return null
+        }
+        return MediaItem.SubtitleConfiguration.Builder(uri)
+            .setMimeType(mimeType)
+            .setLanguage(selectedSubLang.takeIf { it != "off" } ?: "und")
+            .setLabel("Yerel altyazı")
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+    }
+
+    val subtitleFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            scope.launch {
+                app.settings.saveResumePosition(currentArgs.resumeKey(), exoPlayer.currentPosition, exoPlayer.duration)
+                app.settings.updateLocalSubtitleUri(uri.toString())
+                app.settings.updateSubtitleLanguage("tr")
+            }
+        }
+    }
+
     fun seekToTarget(targetMs: Long) {
         val maxDur = durationMs.coerceAtLeast(exoPlayer.duration.coerceAtLeast(0L))
         val clamped = if (maxDur > 0L) targetMs.coerceIn(0L, maxDur) else targetMs.coerceAtLeast(0L)
@@ -309,6 +380,9 @@ fun PlayerScreen(
     }
 
     fun handleLivePlaybackFailure(reason: String) {
+        currentArgs.provider.trim().takeIf { it.isNotBlank() }?.let { provider ->
+            scope.launch { app.settings.recordSourceFeedback(provider, working = false) }
+        }
         if (!currentArgs.isLive) {
             isBuffering = false
             errorMsg = reason
@@ -332,8 +406,13 @@ fun PlayerScreen(
                         .getOrDefault(emptyList())
                         .also { availableLiveSources = it }
                 }
-                val fallback = sources.firstOrNull { it.alive && !updatedTried.contains(it.name.lowercase()) }
-                    ?: sources.firstOrNull { !updatedTried.contains(it.name.lowercase()) }
+                val fallback = sources
+                    .filterNot { updatedTried.contains(it.name.lowercase()) }
+                    .sortedWith(
+                        compareByDescending<LiveSourceInfo> { it.alive }
+                            .thenByDescending { sourceReliabilityScore(sourceReliability[it.name.trim().lowercase()]) }
+                    )
+                    .firstOrNull()
                 if (fallback != null) {
                     triedLiveProviders = updatedTried + fallback.name.lowercase()
                     liveStatusBanner = "Yedek kaynağa geçildi: ${fallback.name}"
@@ -383,6 +462,12 @@ fun PlayerScreen(
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
+                    if (!sourceSuccessRecorded) {
+                        sourceSuccessRecorded = true
+                        currentArgs.provider.trim().takeIf { it.isNotBlank() }?.let { provider ->
+                            scope.launch { app.settings.recordSourceFeedback(provider, working = true) }
+                        }
+                    }
                     liveAutoRetryCount = 0
                     if (liveStatusBanner != null) {
                         scope.launch {
@@ -394,7 +479,7 @@ fun PlayerScreen(
                 if (state == Player.STATE_ENDED &&
                     !currentArgs.isLive &&
                     currentArgs.mediaType != "movie" &&
-                    currentArgs.episode < currentArgs.totalEpisodes
+                    autoPlayNextEpisodeState && currentArgs.nextEpisode() != null
                 ) {
                     nextCountdownSec = 5
                     showNextCountdown = true
@@ -428,16 +513,29 @@ fun PlayerScreen(
     }
 
     // Probe stream MIME type (or play offline local file) and start playback immediately
-    LaunchedEffect(currentArgs, selectedSubLang, reloadNonce) {
+    LaunchedEffect(currentArgs, selectedSubLang, playbackPreferences.localSubtitleUri, reloadNonce) {
+        sourceSuccessRecorded = false
         showNextCountdown = false
         introSkippedThisEpisode = false
         errorMsg = null
         isBuffering = true
         try {
+            val subtitleParams = exoPlayer.trackSelectionParameters.buildUpon()
+            if (selectedSubLang == "off") {
+                subtitleParams.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            } else {
+                subtitleParams.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                subtitleParams.setPreferredTextLanguage(selectedSubLang)
+            }
+            exoPlayer.trackSelectionParameters = subtitleParams.build()
+
             val localFile = currentArgs.localFilePath.takeIf { it.isNotBlank() }?.let { File(it) }
             if (localFile != null && localFile.exists() && localFile.length() > 1024L) {
                 val resumePos = app.settings.getResumePosition(currentArgs.resumeKey())
-                exoPlayer.setMediaItem(MediaItem.fromUri(Uri.fromFile(localFile)))
+                val localItem = MediaItem.Builder().setUri(Uri.fromFile(localFile)).apply {
+                    buildLocalSubtitleConfiguration()?.let { setSubtitleConfigurations(listOf(it)) }
+                }.build()
+                exoPlayer.setMediaItem(localItem)
                 if (resumePos > 10_000L) exoPlayer.seekTo(resumePos)
                 exoPlayer.setPlaybackSpeed(playbackSpeed)
                 exoPlayer.prepare()
@@ -454,6 +552,7 @@ fun PlayerScreen(
             if (!probe.mimeType.isNullOrBlank()) {
                 builder.setMimeType(probe.mimeType)
             }
+            buildLocalSubtitleConfiguration()?.let { builder.setSubtitleConfigurations(listOf(it)) }
             if (currentArgs.isLive) {
                 builder.setLiveConfiguration(
                     MediaItem.LiveConfiguration.Builder()
@@ -485,7 +584,7 @@ fun PlayerScreen(
             exoPlayer.playWhenReady = true
 
             // Check external subtitle in background without delaying video start
-            if (!currentArgs.isLive && selectedSubLang != "off") {
+            if (!currentArgs.isLive && selectedSubLang != "off" && playbackPreferences.localSubtitleUri.isBlank()) {
                 val subUrl = app.repository.buildSubtitleUrl(base, currentArgs, selectedSubLang)
                 if (app.repository.probeSubtitleAvailable(subUrl) && subtitleTracks.isEmpty()) {
                     val curPos = exoPlayer.currentPosition.coerceAtLeast(resumePos)
@@ -681,6 +780,32 @@ fun PlayerScreen(
                 } else false
             }
     ) {
+        fun applyCaptionStyle(view: PlayerView) {
+            view.subtitleView?.apply {
+                setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 22f * playbackPreferences.captionScale)
+                setBottomPaddingFraction(playbackPreferences.captionBottomPadding)
+                val foreground = when (playbackPreferences.captionColor) {
+                    "YELLOW" -> AndroidColor.YELLOW
+                    "CYAN" -> AndroidColor.CYAN
+                    else -> AndroidColor.WHITE
+                }
+                val edgeType = when (playbackPreferences.captionOutline) {
+                    "OUTLINE" -> CaptionStyleCompat.EDGE_TYPE_OUTLINE
+                    "NONE" -> CaptionStyleCompat.EDGE_TYPE_NONE
+                    else -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+                }
+                val backgroundColor = when (playbackPreferences.captionBackground) {
+                    "DARK" -> 0xCC000000.toInt()
+                    "BOX" -> AndroidColor.BLACK
+                    else -> AndroidColor.TRANSPARENT
+                }
+                setStyle(CaptionStyleCompat(
+                    foreground, backgroundColor, AndroidColor.TRANSPARENT,
+                    edgeType, AndroidColor.BLACK, null
+                ))
+            }
+        }
+
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -688,12 +813,14 @@ fun PlayerScreen(
                     useController = false
                     keepScreenOn = true
                     resizeMode = aspectMode.resizeMode
+                    applyCaptionStyle(this)
                 }
             },
             update = { pv ->
                 if (pv.resizeMode != aspectMode.resizeMode) {
                     pv.resizeMode = aspectMode.resizeMode
                 }
+                applyCaptionStyle(pv)
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -716,7 +843,7 @@ fun PlayerScreen(
             ) {
                 Text(
                     text = liveStatusBanner.orEmpty(),
-                    color = Color.White,
+                    color = AtlasColors.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
@@ -812,6 +939,7 @@ fun PlayerScreen(
         }
 
         if (showNextCountdown && errorMsg == null && !isInPipMode) {
+            val nextEpisodeArgs = currentArgs.nextEpisode()
             Surface(
                 color = AtlasColors.Surface.copy(alpha = 0.94f),
                 shape = RoundedCornerShape(16.dp),
@@ -822,8 +950,8 @@ fun PlayerScreen(
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
-                        text = "Sonraki Bölüm: S${currentArgs.season} • B${currentArgs.episode + 1}",
-                        color = Color.White,
+                        text = nextEpisodeArgs?.let { "Sonraki Bölüm: S${it.season} • B${it.episode}" } ?: "Dizi sona erdi",
+                        color = AtlasColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -884,7 +1012,7 @@ fun PlayerScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = currentArgs.title,
-                            color = Color.White,
+                            color = AtlasColors.TextPrimary,
                             fontSize = if (isTv) 21.sp else 18.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -920,6 +1048,7 @@ fun PlayerScreen(
                             onClick = {
                                 val nextOrd = (aspectMode.ordinal + 1) % AspectRatioMode.entries.size
                                 aspectMode = AspectRatioMode.entries[nextOrd]
+                                scope.launch { app.settings.updatePlaybackAspectMode(aspectMode.name) }
                                 osdInteractionNonce++
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
@@ -934,6 +1063,7 @@ fun PlayerScreen(
                                     val nextSpeed = SPEED_OPTIONS[(idx + 1) % SPEED_OPTIONS.size]
                                     playbackSpeed = nextSpeed
                                     exoPlayer.setPlaybackSpeed(nextSpeed)
+                                    scope.launch { app.settings.updatePlaybackSpeed(nextSpeed) }
                                     osdInteractionNonce++
                                 },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
@@ -1022,7 +1152,7 @@ fun PlayerScreen(
 
                 // Bottom Progress / Skip Intro / Next Episode
                 if (!currentArgs.isLive && durationMs > 0) {
-                    val hasNextEpisode = currentArgs.mediaType != "movie" && currentArgs.episode < currentArgs.totalEpisodes
+                    val hasNextEpisode = currentArgs.nextEpisode() != null
                     val focusManager = LocalFocusManager.current
                     var sliderFocused by remember { mutableStateOf(false) }
 
@@ -1210,9 +1340,34 @@ fun PlayerScreen(
         AlertDialog(
             onDismissRequest = { showSourcesDialog = false },
             containerColor = AtlasColors.Surface,
-            title = { Text("Kaynak & Ses Seç", color = Color.White) },
+            title = { Text("Kaynak & Ses Seç", color = AtlasColors.TextPrimary) },
             text = {
                 LazyColumn(modifier = Modifier.height(300.dp)) {
+                    if (currentArgs.provider.isNotBlank()) {
+                        item {
+                            val providerKey = currentArgs.provider.trim().lowercase()
+                            val feedback = sourceReliability[providerKey]
+                            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                                Text(
+                                    "Kaynak geri bildirimi${feedback?.let { " • ${it.working} çalıştı / ${it.problems} sorun" }.orEmpty()}",
+                                    color = AtlasColors.TextSecondary,
+                                    fontSize = 11.sp
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                                    TvPillButton(
+                                        text = "Çalıştı",
+                                        primary = true,
+                                        onClick = { scope.launch { app.settings.recordSourceFeedback(providerKey, working = true) } }
+                                    )
+                                    TvPillButton(
+                                        text = "Sorunlu",
+                                        primary = false,
+                                        onClick = { scope.launch { app.settings.recordSourceFeedback(providerKey, working = false) } }
+                                    )
+                                }
+                            }
+                        }
+                    }
                     if (audioTracks.size > 1) {
                         item {
                             Text("Yayın Ses Kanalları", color = AtlasColors.Sky, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -1273,15 +1428,20 @@ fun PlayerScreen(
                                 Text("Ek canlı yayın sağlayıcısı bulunamadı.", color = AtlasColors.TextSecondary, modifier = Modifier.padding(8.dp))
                             }
                         } else {
-                            items(availableLiveSources) { src ->
+                            items(availableLiveSources.sortedWith(
+                                compareByDescending<LiveSourceInfo> { it.alive }
+                                    .thenByDescending { sourceReliabilityScore(sourceReliability[it.name.trim().lowercase()]) }
+                            )) { src ->
                                 val statusDot = if (src.alive) "● Aktif" else "○ Çevrimdışı"
                                 val q = src.quality.ifBlank { "HD" }
-                                val label = "${src.name} • $q • $statusDot"
+                                val stats = sourceReliability[src.name.trim().lowercase()]
+                                val feedbackLabel = stats?.let { " • 👍${it.working} / ⚠${it.problems}" }.orEmpty()
+                                val label = "${src.name} • $q • $statusDot$feedbackLabel"
                                 val selected = currentArgs.provider.equals(src.name, ignoreCase = true)
                                 TvDialogOptionRow(
                                     text = label,
                                     selected = selected,
-                                    textColor = if (src.alive) Color.White else AtlasColors.TextSecondary,
+                                    textColor = if (src.alive) AtlasColors.TextPrimary else AtlasColors.TextSecondary,
                                     onClick = {
                                         currentArgs = currentArgs.copy(provider = src.name)
                                         liveAutoRetryCount = 0
@@ -1296,9 +1456,13 @@ fun PlayerScreen(
                             Text("Ek sağlayıcı bulunamadı.", color = AtlasColors.TextSecondary, modifier = Modifier.padding(8.dp))
                         }
                     } else {
-                        items(availableSources) { src ->
+                        items(availableSources.sortedByDescending { src ->
+                            sourceReliabilityScore(sourceReliability[src.providerId.trim().lowercase()])
+                        }) { src ->
+                            val stats = sourceReliability[src.providerId.trim().lowercase()]
+                            val feedbackLabel = stats?.let { " • 👍${it.working} / ⚠${it.problems}" }.orEmpty()
                             val label = "${src.providerName} • ${src.quality.ifBlank { "HD" }}" +
-                                (if (src.audioLabel.isNotBlank()) " • ${src.audioLabel}" else "")
+                                (if (src.audioLabel.isNotBlank()) " • ${src.audioLabel}" else "") + feedbackLabel
                             TvDialogOptionRow(
                                 text = label,
                                 selected = currentArgs.provider == src.providerId && currentArgs.audio == src.audioType,
@@ -1332,9 +1496,27 @@ fun PlayerScreen(
         AlertDialog(
             onDismissRequest = { showSubtitlesDialog = false },
             containerColor = AtlasColors.Surface,
-            title = { Text("Altyazı Seçimi", color = Color.White) },
+            title = { Text("Altyazı Seçimi", color = AtlasColors.TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TvPillButton(
+                        text = if (playbackPreferences.localSubtitleUri.isBlank()) "Cihazdan altyazı dosyası seç" else "Yerel altyazıyı değiştir",
+                        icon = Icons.Default.ClosedCaption,
+                        primary = false,
+                        onClick = { subtitleFileLauncher.launch(arrayOf("text/vtt", "application/x-subrip", "text/plain")) }
+                    )
+                    if (playbackPreferences.localSubtitleUri.isNotBlank()) {
+                        TvDialogOptionRow(
+                            text = "Yerel altyazıyı kaldır",
+                            selected = false,
+                            onClick = {
+                                scope.launch {
+                                    app.settings.updateLocalSubtitleUri("")
+                                    showSubtitlesDialog = false
+                                }
+                            }
+                        )
+                    }
                     if (subtitleTracks.isNotEmpty()) {
                         Text("Yayın Altyazıları", color = AtlasColors.Sky, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         subtitleTracks.forEach { tr ->
@@ -1376,6 +1558,7 @@ fun PlayerScreen(
                                     exoPlayer.trackSelectionParameters = trackParams.build()
                                     if (selectedSubLang != code) {
                                         selectedSubLang = code
+                                        app.settings.updateSubtitleLanguage(code)
                                     }
                                     showSubtitlesDialog = false
                                 }
