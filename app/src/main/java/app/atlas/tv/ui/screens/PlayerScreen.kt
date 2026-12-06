@@ -144,6 +144,9 @@ private enum class AspectRatioMode(val label: String, val resizeMode: Int) {
 
 private val SPEED_OPTIONS = listOf(1.0f, 1.25f, 1.5f, 2.0f, 0.75f)
 
+private fun sourceReliabilityScore(feedback: app.atlas.tv.data.SourceReliability?): Double =
+    feedback?.let { (it.working + 1.0) / (it.working + it.problems + 2.0) } ?: 0.5
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -161,6 +164,7 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     val playbackPreferences by app.settings.playbackPreferencesFlow.collectAsState(initial = PlaybackPreferences())
     val sourceReliability by app.settings.sourceReliabilityFlow.collectAsState(initial = emptyMap())
+    var sourceSuccessRecorded by remember { mutableStateOf(false) }
 
     var currentArgs by remember { mutableStateOf(initialArgs) }
     var reloadNonce by remember { mutableIntStateOf(0) }
@@ -376,6 +380,9 @@ fun PlayerScreen(
     }
 
     fun handleLivePlaybackFailure(reason: String) {
+        currentArgs.provider.trim().takeIf { it.isNotBlank() }?.let { provider ->
+            scope.launch { app.settings.recordSourceFeedback(provider, working = false) }
+        }
         if (!currentArgs.isLive) {
             isBuffering = false
             errorMsg = reason
@@ -399,8 +406,13 @@ fun PlayerScreen(
                         .getOrDefault(emptyList())
                         .also { availableLiveSources = it }
                 }
-                val fallback = sources.firstOrNull { it.alive && !updatedTried.contains(it.name.lowercase()) }
-                    ?: sources.firstOrNull { !updatedTried.contains(it.name.lowercase()) }
+                val fallback = sources
+                    .filterNot { updatedTried.contains(it.name.lowercase()) }
+                    .sortedWith(
+                        compareByDescending<LiveSourceInfo> { it.alive }
+                            .thenByDescending { sourceReliabilityScore(sourceReliability[it.name.trim().lowercase()]) }
+                    )
+                    .firstOrNull()
                 if (fallback != null) {
                     triedLiveProviders = updatedTried + fallback.name.lowercase()
                     liveStatusBanner = "Yedek kaynağa geçildi: ${fallback.name}"
@@ -450,6 +462,12 @@ fun PlayerScreen(
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
+                    if (!sourceSuccessRecorded) {
+                        sourceSuccessRecorded = true
+                        currentArgs.provider.trim().takeIf { it.isNotBlank() }?.let { provider ->
+                            scope.launch { app.settings.recordSourceFeedback(provider, working = true) }
+                        }
+                    }
                     liveAutoRetryCount = 0
                     if (liveStatusBanner != null) {
                         scope.launch {
@@ -496,6 +514,7 @@ fun PlayerScreen(
 
     // Probe stream MIME type (or play offline local file) and start playback immediately
     LaunchedEffect(currentArgs, selectedSubLang, playbackPreferences.localSubtitleUri, reloadNonce) {
+        sourceSuccessRecorded = false
         showNextCountdown = false
         introSkippedThisEpisode = false
         errorMsg = null
@@ -765,21 +784,25 @@ fun PlayerScreen(
             view.subtitleView?.apply {
                 setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 22f * playbackPreferences.captionScale)
                 setBottomPaddingFraction(playbackPreferences.captionBottomPadding)
-                val style = when (playbackPreferences.captionBackground) {
-                    "DARK" -> CaptionStyleCompat(
-                        AndroidColor.WHITE, 0xCC000000.toInt(), AndroidColor.TRANSPARENT,
-                        CaptionStyleCompat.EDGE_TYPE_NONE, AndroidColor.WHITE, null
-                    )
-                    "BOX" -> CaptionStyleCompat(
-                        AndroidColor.WHITE, AndroidColor.BLACK, AndroidColor.TRANSPARENT,
-                        CaptionStyleCompat.EDGE_TYPE_NONE, AndroidColor.WHITE, null
-                    )
-                    else -> CaptionStyleCompat(
-                        AndroidColor.WHITE, AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT,
-                        CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, AndroidColor.BLACK, null
-                    )
+                val foreground = when (playbackPreferences.captionColor) {
+                    "YELLOW" -> AndroidColor.YELLOW
+                    "CYAN" -> AndroidColor.CYAN
+                    else -> AndroidColor.WHITE
                 }
-                setStyle(style)
+                val edgeType = when (playbackPreferences.captionOutline) {
+                    "OUTLINE" -> CaptionStyleCompat.EDGE_TYPE_OUTLINE
+                    "NONE" -> CaptionStyleCompat.EDGE_TYPE_NONE
+                    else -> CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+                }
+                val backgroundColor = when (playbackPreferences.captionBackground) {
+                    "DARK" -> 0xCC000000.toInt()
+                    "BOX" -> AndroidColor.BLACK
+                    else -> AndroidColor.TRANSPARENT
+                }
+                setStyle(CaptionStyleCompat(
+                    foreground, backgroundColor, AndroidColor.TRANSPARENT,
+                    edgeType, AndroidColor.BLACK, null
+                ))
             }
         }
 
@@ -1405,7 +1428,10 @@ fun PlayerScreen(
                                 Text("Ek canlı yayın sağlayıcısı bulunamadı.", color = AtlasColors.TextSecondary, modifier = Modifier.padding(8.dp))
                             }
                         } else {
-                            items(availableLiveSources) { src ->
+                            items(availableLiveSources.sortedWith(
+                                compareByDescending<LiveSourceInfo> { it.alive }
+                                    .thenByDescending { sourceReliabilityScore(sourceReliability[it.name.trim().lowercase()]) }
+                            )) { src ->
                                 val statusDot = if (src.alive) "● Aktif" else "○ Çevrimdışı"
                                 val q = src.quality.ifBlank { "HD" }
                                 val stats = sourceReliability[src.name.trim().lowercase()]
@@ -1430,7 +1456,9 @@ fun PlayerScreen(
                             Text("Ek sağlayıcı bulunamadı.", color = AtlasColors.TextSecondary, modifier = Modifier.padding(8.dp))
                         }
                     } else {
-                        items(availableSources) { src ->
+                        items(availableSources.sortedByDescending { src ->
+                            sourceReliabilityScore(sourceReliability[src.providerId.trim().lowercase()])
+                        }) { src ->
                             val stats = sourceReliability[src.providerId.trim().lowercase()]
                             val feedbackLabel = stats?.let { " • 👍${it.working} / ⚠${it.problems}" }.orEmpty()
                             val label = "${src.providerName} • ${src.quality.ifBlank { "HD" }}" +

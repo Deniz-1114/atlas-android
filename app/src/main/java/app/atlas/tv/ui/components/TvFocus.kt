@@ -130,7 +130,8 @@ fun TvChip(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: ImageVector? = null
+    icon: ImageVector? = null,
+    enabled: Boolean = true
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -166,11 +167,12 @@ fun TvChip(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .focusable()
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 contentDescription = label
+                this.selected = selected
             }
     ) {
         Row(

@@ -38,6 +38,7 @@ type TMDBFullDetails struct {
 	Year            string             `json:"year"`
 	Runtime         int                `json:"runtime,omitempty"`
 	Rating          float64            `json:"rating"`
+	ContentRating   string             `json:"content_rating,omitempty"`
 	Overview        string             `json:"overview"`
 	IsAdult         *bool              `json:"is_adult,omitempty"`
 	PosterURL       string             `json:"poster_url"`
@@ -322,9 +323,13 @@ func GetTMDBDetails(ctx context.Context, mediaType string, tmdbID int) (*TMDBFul
 		forcedRecType = mType
 	}
 
+	appended := "recommendations,similar,videos,credits,content_ratings"
+	if endpoint == "movie" {
+		appended = "recommendations,similar,videos,credits,release_dates"
+	}
 	u := fmt.Sprintf(
-		"https://api.themoviedb.org/3/%s/%d?api_key=%s&language=tr-TR&append_to_response=recommendations,similar,videos,credits",
-		endpoint, tmdbID, config.DefaultTMDBAPIKey,
+		"https://api.themoviedb.org/3/%s/%d?api_key=%s&language=tr-TR&append_to_response=%s",
+		endpoint, tmdbID, config.DefaultTMDBAPIKey, appended,
 	)
 
 	var raw struct {
@@ -339,6 +344,20 @@ func GetTMDBDetails(ctx context.Context, mediaType string, tmdbID int) (*TMDBFul
 		EpRunTime     []int        `json:"episode_run_time"`
 		VoteAverage   float64      `json:"vote_average"`
 		Adult         *bool        `json:"adult"`
+		ReleaseDates struct {
+			Results []struct {
+				Country string `json:"iso_3166_1"`
+				Dates   []struct {
+					Certification string `json:"certification"`
+				} `json:"release_dates"`
+			} `json:"results"`
+		} `json:"release_dates"`
+		ContentRatings struct {
+			Results []struct {
+				Country string `json:"iso_3166_1"`
+				Rating string `json:"rating"`
+			} `json:"results"`
+		} `json:"content_ratings"`
 		Overview      string       `json:"overview"`
 		PosterPath    string       `json:"poster_path"`
 		BackdropPath  string       `json:"backdrop_path"`
@@ -374,6 +393,31 @@ func GetTMDBDetails(ctx context.Context, mediaType string, tmdbID int) (*TMDBFul
 	}
 	if err := FetchJSON(ctx, u, nil, &raw); err != nil {
 		return nil, err
+	}
+
+	contentRating := ""
+	if endpoint == "movie" {
+		for _, country := range raw.ReleaseDates.Results {
+			if !strings.EqualFold(country.Country, "US") {
+				continue
+			}
+			for _, release := range country.Dates {
+				if strings.TrimSpace(release.Certification) != "" {
+					contentRating = strings.TrimSpace(release.Certification)
+					break
+				}
+			}
+			if contentRating != "" {
+				break
+			}
+		}
+	} else {
+		for _, country := range raw.ContentRatings.Results {
+			if strings.EqualFold(country.Country, "US") && strings.TrimSpace(country.Rating) != "" {
+				contentRating = strings.TrimSpace(country.Rating)
+				break
+			}
+		}
 	}
 
 	title := raw.Title
@@ -510,6 +554,7 @@ func GetTMDBDetails(ctx context.Context, mediaType string, tmdbID int) (*TMDBFul
 		Year:            ExtractYear(dateStr),
 		Runtime:         runtime,
 		Rating:          raw.VoteAverage,
+		ContentRating:   contentRating,
 		Overview:        overview,
 		IsAdult:         raw.Adult,
 		PosterURL:       poster,

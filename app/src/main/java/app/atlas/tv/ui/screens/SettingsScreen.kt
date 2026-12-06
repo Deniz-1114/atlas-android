@@ -124,6 +124,7 @@ fun SettingsScreen(isTv: Boolean = false) {
     var newProfileInput by remember { mutableStateOf("") }
     var parentalPinInput by remember(activeProfileId) { mutableStateOf("") }
     var parentalPinError by remember(activeProfileId) { mutableStateOf<String?>(null) }
+    var mergeBackupOnImport by remember { mutableStateOf(false) }
     var switchPinTarget by remember { mutableStateOf<UserProfile?>(null) }
     var switchPinInput by remember { mutableStateOf("") }
     var switchPinError by remember { mutableStateOf<String?>(null) }
@@ -172,7 +173,8 @@ fun SettingsScreen(isTv: Boolean = false) {
                         context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                             ?: error("Backup file could not be opened")
                     }
-                    app.settings.restoreBackupJson(json)
+                    if (mergeBackupOnImport) app.settings.mergeBackupJson(json)
+                    else app.settings.restoreBackupJson(json)
                 }.onSuccess {
                     val restored = app.settings.getSettings()
                     if (restored.serverMode == ServerMode.ON_DEVICE) {
@@ -186,11 +188,15 @@ fun SettingsScreen(isTv: Boolean = false) {
                             if (enableLan) restored.lanPassword else ""
                         )
                     }
-                    Toast.makeText(context, "Profil verileri içe aktarıldı", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, if (mergeBackupOnImport) "Profil verileri cihazlar arasında birleştirildi" else "Profil verileri içe aktarıldı", Toast.LENGTH_SHORT).show()
+                    mergeBackupOnImport = false
                 }.onFailure {
                     Toast.makeText(context, "Yedek içe aktarılamadı: ${it.message}", Toast.LENGTH_LONG).show()
+                    mergeBackupOnImport = false
                 }
             }
+        } else {
+            mergeBackupOnImport = false
         }
     }
 
@@ -411,7 +417,52 @@ fun SettingsScreen(isTv: Boolean = false) {
                             colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
                         )
                     }
-                    if (!profileProtection.enabled) Text("Yetişkin içeriği açmak için önce PIN korumasını etkinleştirin.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("İzin verilen yaş derecelendirmesi", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text("TMDB ABD yaş sınıflandırması; derecelendirme bulunmayan başlıklar için ayrı politika uygulanır.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(7, 10, 13, 16, 18).forEach { age ->
+                            TvChip(
+                                label = "$age+",
+                                selected = profileProtection.maximumAge == age,
+                                enabled = profileProtection.enabled && profileProtection.pinConfigured,
+                                onClick = {
+                                    scope.launch {
+                                        if (profileProtection.pinConfigured && app.settings.verifyProfilePin(activeProfileId, parentalPinInput)) {
+                                            app.settings.updateMaximumAge(age)
+                                            parentalPinInput = ""
+                                            parentalPinError = null
+                                        } else parentalPinError = "Yaş derecelendirmesini değiştirmek için profil PIN'ini girin."
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text("Derecelendirilmemiş içeriklere izin ver", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            Text("Kapalı olduğunda yaş derecelendirmesi bulunmayan başlıklar engellenir.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                        }
+                        Switch(
+                            checked = profileProtection.allowUnrated,
+                            enabled = profileProtection.enabled && profileProtection.pinConfigured,
+                            onCheckedChange = { allowed ->
+                                scope.launch {
+                                    if (app.settings.verifyProfilePin(activeProfileId, parentalPinInput)) {
+                                        app.settings.updateAllowUnrated(allowed)
+                                        parentalPinInput = ""
+                                        parentalPinError = null
+                                    } else parentalPinError = "Bu ayarı değiştirmek için profil PIN'ini girin."
+                                }
+                            },
+                            colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
+                        )
+                    }
+                    if (!profileProtection.enabled) Text("Yetişkin içeriği ve yaş sınırlarını yönetmek için önce PIN korumasını etkinleştirin.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
                     if (profiles.size < 6) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
@@ -528,8 +579,23 @@ fun SettingsScreen(isTv: Boolean = false) {
                         onValueChange = { value -> scope.launch { app.settings.updateCaptionBottomPadding(value) } },
                         valueRange = 0.02f..0.25f
                     )
+                    Text("Yazı rengi", color = AtlasColors.TextSecondary, fontSize = 12.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("SHADOW" to "Gölge", "DARK" to "Koyu zemin", "BOX" to "Siyah kutu").forEach { (mode, label) ->
+                        listOf("WHITE" to "Beyaz", "YELLOW" to "Sarı", "CYAN" to "Camgöbeği").forEach { (color, label) ->
+                            TvChip(label = label, selected = playbackPreferences.captionColor == color,
+                                onClick = { scope.launch { app.settings.updateCaptionColor(color) } })
+                        }
+                    }
+                    Text("Kontur", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("NONE" to "Yok", "SHADOW" to "Gölge", "OUTLINE" to "Kontur").forEach { (outline, label) ->
+                            TvChip(label = label, selected = playbackPreferences.captionOutline == outline,
+                                onClick = { scope.launch { app.settings.updateCaptionOutline(outline) } })
+                        }
+                    }
+                    Text("Arka plan", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("SHADOW" to "Saydam", "DARK" to "Koyu zemin", "BOX" to "Siyah kutu").forEach { (mode, label) ->
                             TvChip(
                                 label = label,
                                 selected = playbackPreferences.captionBackground == mode,
@@ -627,12 +693,12 @@ fun SettingsScreen(isTv: Boolean = false) {
                     Text("Profilleri Yedekle", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        "Profil bilgileri, izleme geçmişi, favoriler ve oynatma tercihleri dışa aktarılır. İndirmeler ve LAN parolası yedeğe eklenmez.",
+                        "Yedeği başka cihazda birleştirerek izleme verilerini taşıyın. Favoriler ve geçmiş birleştirilir, izleme konumunda en ileri ilerleme korunur; içe aktarılan oynatma tercihleri uygulanır. İndirmeler ve LAN parolası yedeğe eklenmez.",
                         color = AtlasColors.TextSecondary,
                         fontSize = 11.sp
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         TvPillButton(
                             text = "Yedek Dışa Aktar",
                             icon = Icons.Default.Save,
@@ -643,7 +709,19 @@ fun SettingsScreen(isTv: Boolean = false) {
                             text = "Yedekten Geri Yükle",
                             icon = Icons.Default.Download,
                             primary = false,
-                            onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*")) }
+                            onClick = {
+                                mergeBackupOnImport = false
+                                importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                            }
+                        )
+                        TvPillButton(
+                            text = "Cihazlar Arası Birleştir",
+                            icon = Icons.Default.Cloud,
+                            primary = false,
+                            onClick = {
+                                mergeBackupOnImport = true
+                                importBackupLauncher.launch(arrayOf("application/json", "text/*"))
+                            }
                         )
                     }
                 }
