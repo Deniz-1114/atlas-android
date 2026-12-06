@@ -63,7 +63,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusGroup
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -744,26 +746,25 @@ fun SettingsScreen(isTv: Boolean = false) {
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onFocusChanged { onDeviceFocused = it.isFocused }
+                    .focusGroup()
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable {
-                        scope.launch {
-                            app.settings.updateServerMode(ServerMode.ON_DEVICE)
-                            restartLocalServer(settings.bindLan, settings.localPort)
-                        }
-                    }
-                    .focusable()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(
-                            selected = settings.serverMode == ServerMode.ON_DEVICE,
-                            onClick = {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { onDeviceFocused = it.isFocused }
+                            .clickable(role = Role.RadioButton) {
                                 scope.launch {
                                     app.settings.updateServerMode(ServerMode.ON_DEVICE)
                                     restartLocalServer(settings.bindLan, settings.localPort)
                                 }
                             },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = settings.serverMode == ServerMode.ON_DEVICE,
+                            onClick = null,
                             colors = RadioButtonDefaults.colors(selectedColor = AtlasColors.Accent)
                         )
                         Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = AtlasColors.Sky)
@@ -895,16 +896,20 @@ fun SettingsScreen(isTv: Boolean = false) {
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onFocusChanged { externalFocused = it.isFocused }
+                    .focusGroup()
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable { selectExternalServerMode() }
-                    .focusable()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { externalFocused = it.isFocused }
+                            .clickable(role = Role.RadioButton, onClick = { selectExternalServerMode() }),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         RadioButton(
                             selected = settings.serverMode == ServerMode.EXTERNAL,
-                            onClick = { selectExternalServerMode() },
+                            onClick = null,
                             colors = RadioButtonDefaults.colors(selectedColor = AtlasColors.Accent)
                         )
                         Icon(Icons.Default.Cloud, contentDescription = null, tint = AtlasColors.AccentGold)
