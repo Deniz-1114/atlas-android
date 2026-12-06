@@ -171,8 +171,7 @@ fun TvChip(
             .focusable()
             .semantics(mergeDescendants = true) {
                 role = Role.Button
-                contentDescription = label
-                this.selected = selected
+                contentDescription = if (selected) "$label, seçili" else label
             }
     ) {
         Row(
