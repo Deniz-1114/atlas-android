@@ -133,6 +133,8 @@ fun SettingsScreen(isTv: Boolean = false) {
     var switchPinInput by remember { mutableStateOf("") }
     var switchPinError by remember { mutableStateOf<String?>(null) }
     var externalInput by remember(settings.externalUrl) { mutableStateOf(settings.externalUrl) }
+    var externalUsernameInput by remember(settings.externalUsername) { mutableStateOf(settings.externalUsername) }
+    var externalPasswordInput by remember(settings.externalPassword) { mutableStateOf(settings.externalPassword) }
     var lanUsernameInput by remember(settings.lanUsername) { mutableStateOf(settings.lanUsername) }
     var lanPasswordInput by remember(settings.lanPassword) { mutableStateOf(settings.lanPassword) }
     var testResult by remember { mutableStateOf<String?>(null) }
@@ -213,7 +215,9 @@ fun SettingsScreen(isTv: Boolean = false) {
         val found = runCatching {
             app.repository.discoverServers(
                 extraCandidates = listOf(externalInput.trim(), settings.externalUrl),
-                localPort = settings.localPort
+                localPort = settings.localPort,
+                username = externalUsernameInput,
+                password = externalPasswordInput
             )
         }.getOrDefault(emptyList())
         discoveredServers = found
@@ -223,12 +227,14 @@ fun SettingsScreen(isTv: Boolean = false) {
                 externalInput = best.url
                 healthInfo = best.health
                 app.settings.updateExternalUrl(best.url)
+                app.settings.updateExternalCredentials(externalUsernameInput, externalPasswordInput)
+                app.repository.updateExternalAuth(best.url, externalUsernameInput, externalPasswordInput)
                 testResult = "Otomatik bulundu ve seçildi: ${best.url} • ${best.health.providerCount} Sağlayıcı • ${best.health.liveChannelsCount} Canlı Kanal"
             } else {
                 testResult = "${found.size} sunucu bulundu. Seçmek için birine tıklayın."
             }
         } else {
-            testResult = "Ağda otomatik sunucu bulunamadı. Adresi elle girebilirsiniz."
+            testResult = "Sunucu bulunamadı. Telefon aynı Wi‑Fi/Tailscale ağında olmalı; misafir ağı yalıtımı veya güvenlik duvarı sunucu portunu engelliyor olabilir. Adresi elle deneyin."
         }
         discoveringServers = false
     }
@@ -974,6 +980,42 @@ fun SettingsScreen(isTv: Boolean = false) {
                                 } else false
                             }
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = externalUsernameInput,
+                        onValueChange = { externalUsernameInput = it.take(128) },
+                        label = { Text("Kullanıcı Adı (isteğe bağlı)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                        modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AtlasColors.Accent,
+                            unfocusedBorderColor = AtlasColors.CardBorder,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = externalPasswordInput,
+                        onValueChange = { externalPasswordInput = it.take(256) },
+                        label = { Text("Parola (isteğe bağlı)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AtlasColors.Accent,
+                            unfocusedBorderColor = AtlasColors.CardBorder,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        )
+                    )
+                    Text(
+                        "Kimlik bilgileri yalnızca bu sunucu adresine gönderilir. HTTP bağlantısında şifrelenmez; dış ağlarda HTTPS kullanın.",
+                        color = AtlasColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
 
                     Spacer(modifier = Modifier.height(8.dp))
                     FlowRow(
@@ -1046,6 +1088,8 @@ fun SettingsScreen(isTv: Boolean = false) {
                             onClick = {
                                 scope.launch {
                                     app.settings.updateExternalUrl(externalInput)
+                                    app.settings.updateExternalCredentials(externalUsernameInput, externalPasswordInput)
+                                    app.repository.updateExternalAuth(externalInput, externalUsernameInput, externalPasswordInput)
                                     app.settings.updateServerMode(ServerMode.EXTERNAL)
                                     AtlasServerService.stop(context)
                                     testResult = "Harici sunucu kaydedildi."
@@ -1069,6 +1113,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                                     testing = true
                                     testResult = null
                                     try {
+                                        app.repository.updateExternalAuth(externalInput, externalUsernameInput, externalPasswordInput)
                                         val h = app.repository.checkHealth(externalInput.trim())
                                         healthInfo = h
                                         testResult = "Bağlantı Başarılı • ${h.providerCount} Sağlayıcı • ${h.liveChannelsCount} Canlı Kanal"

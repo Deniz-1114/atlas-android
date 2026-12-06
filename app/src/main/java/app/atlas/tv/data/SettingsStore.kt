@@ -39,7 +39,9 @@ data class AtlasSettings(
     val bindLan: Boolean = false,
     val localPort: Int = 8085,
     val lanUsername: String = "",
-    val lanPassword: String = ""
+    val lanPassword: String = "",
+    val externalUsername: String = "",
+    val externalPassword: String = ""
 ) {
     val activeBaseUrl: String
         get() = when (serverMode) {
@@ -63,6 +65,8 @@ class SettingsStore(private val context: Context) {
         private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order")
         private val KEY_LAN_USERNAME = stringPreferencesKey("lan_username")
         private val KEY_LAN_PASSWORD = stringPreferencesKey("lan_password")
+        private val KEY_EXTERNAL_USERNAME = stringPreferencesKey("external_username")
+        private val KEY_EXTERNAL_PASSWORD = stringPreferencesKey("external_password")
 
         private val KEY_PROFILES = stringPreferencesKey("user_profiles_json")
         private val KEY_ACTIVE_PROFILE = stringPreferencesKey("active_profile_id")
@@ -110,7 +114,9 @@ class SettingsStore(private val context: Context) {
             bindLan = prefs[KEY_BIND_LAN] ?: false,
             localPort = (prefs[KEY_LOCAL_PORT] ?: 8085).coerceIn(1024, 65535),
             lanUsername = prefs[KEY_LAN_USERNAME].orEmpty(),
-            lanPassword = prefs[KEY_LAN_PASSWORD].orEmpty()
+            lanPassword = prefs[KEY_LAN_PASSWORD].orEmpty(),
+            externalUsername = prefs[KEY_EXTERNAL_USERNAME].orEmpty(),
+            externalPassword = prefs[KEY_EXTERNAL_PASSWORD].orEmpty()
         )
     }
 
@@ -334,6 +340,17 @@ class SettingsStore(private val context: Context) {
     suspend fun updateExternalUrl(url: String) {
         val normalized = normalizeUrl(url)
         context.dataStore.edit { it[KEY_EXTERNAL_URL] = normalized }
+    }
+
+    suspend fun updateExternalCredentials(username: String, password: String) {
+        require(username.length <= 128 && password.length <= 256 &&
+            username.none { it.isISOControl() } && password.none { it.isISOControl() }) {
+            "Username and password contain unsupported characters or are too long."
+        }
+        context.dataStore.edit { prefs ->
+            prefs[KEY_EXTERNAL_USERNAME] = username.trim()
+            prefs[KEY_EXTERNAL_PASSWORD] = password
+        }
     }
 
     suspend fun updateBindLan(bindLan: Boolean) {
