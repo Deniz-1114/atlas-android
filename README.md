@@ -6,12 +6,12 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
 
 ---
 
-## Features (`v1.2.1`)
+## Features (`v1.2.2`)
 
 - **Soft Sunrise Design & Universal Phone / Google TV UI**
   - Midnight-navy & Soft Sunrise palette with touch-optimized bottom navigation on Android phones/tablets and a D-pad-friendly side navigation rail with focus highlights on **Chromecast with Google TV** / Android TV.
   - Built-in **Voice Search**, **Recent Searches**, and **Trending** discovery on both TV remotes and phones.
-  - **Local User Profiles**: Create and switch profiles with separate *Continue Watching*, *Favorite Live Channels*, watchlists, history, collections, and playback preferences. Optional 4–12 digit PIN protection guards profile switching; protected profiles can allow or filter titles TMDB marks as adult. This is metadata-based, not an age-rating system, and missing adult flags cannot guarantee a complete restriction. Profiles are stored locally; transfer them with manual backup/restore rather than automatic cloud sync.
+  - **Local User Profiles**: Create and switch profiles with separate *Continue Watching*, *Favorite Live Channels*, watchlists, history, collections, and playback preferences. Optional 4–12 digit PIN protection guards profile switching; protected profiles can select a maximum age rating and choose whether unrated titles are allowed. TMDB US certifications are checked on title detail pages; catalog entries without certification metadata cannot be guaranteed to be filtered. Profiles remain local: export a JSON backup on one device and use **Cihazlar Arası Birleştir** on another for a manual merge (favorites/history are unioned and the furthest resume position wins), not automatic cloud sync.
   - **Home Personalization**: Reorder or hide discovery carousels and browse by genre. Search can optionally verify that results have playable sources.
   - **Cleaner Navigation**: Settings are grouped into Profile, Playback, Data, and Server sections. Search and Library filters use compact horizontal rows; Library sorting is in a menu.
 - **Hybrid Server Architecture (Settings)**
@@ -26,13 +26,13 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
   - **Library (`Kitaplık`)**: Filter by type, watchlist, history, or collection; sort by added order / title / year; quick-remove in edit mode; and manage **Offline Downloads** on phones/tablets.
   - **Google TV "Watch Next"**: Syncs your *Continue Watching* progress directly to the Android TV / Google TV home screen.
 - **Live TV + Native Turkish EPG**
-  - 380+ channels organized by category with **Favorite Channels**, real-time **Now / Next** program progress, a full-screen six-hour EPG timeline synchronized across channels, tap-to-toggle programme reminders (notification about five minutes before; Android notification permission and usable guide data are required), and D-pad channel zapping (`▲/▼` or `CH+ / CH-`).
+  - 380+ channels organized by category with **Favorite Channels**, real-time **Now / Next** program progress, a full-screen six-hour EPG timeline synchronized across channels, programme/channel/category search and filters, tap-to-toggle programme reminders (notification about five minutes before; Android notification permission and usable guide data are required), and D-pad channel zapping (`▲/▼` or `CH+ / CH-`). Selecting a channel name in the guide returns to and focuses that channel in the channel list.
   - Automatic Live TV reconnect and source fallback on stream errors.
 - **Media3 ExoPlayer**
   - Hardware-accelerated HLS & MP4/MKV playback, plus offline local playback on phones/tablets.
   - **Skip Intro (`+85s`)** on series & anime episodes, configurable **Auto-Next Episode** with season-boundary progression, **Aspect Ratio / Zoom** (`Sığdır` / `Doldur` / `16:9`), and profile-saved **Playback Speed** (`0.75x`–`2.0x`) and subtitle language.
-  - Per-profile subtitle appearance controls for text scale, background treatment, and vertical position.
-  - Rate the selected provider as **working** or **problematic** in the source picker. Feedback counts are stored per profile and shown beside sources to help compare reliability.
+  - Per-profile subtitle appearance controls for text scale, background treatment, vertical position, foreground color, and edge treatment (none, drop shadow, or outline).
+  - Source reliability is updated from playback successes/failures as well as optional manual feedback, stored per profile, and used to rank source choices (live sources still prefer currently available streams). The player displays retry/fallback status and the selected fallback source.
   - **Picture-in-Picture (PiP)** support on Android phones and tablets.
   - In-player **Source / Mirror & Audio Track Switcher**, embedded/external **Turkish / English Subtitle** support, and per-profile local `.srt` / `.vtt` subtitle file selection. You can replace or remove a selected local subtitle from the player.
 - **Accessibility & Clear States**: Icon-only controls and media cards expose descriptive labels, while Home, Search, Library, and Live TV use consistent empty/error messaging with relevant actions where available.
@@ -43,7 +43,7 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
 
 ### 1. Download the APK
 Go to the **[Releases](../../releases)** page and download:
-- **`Atlas-v1.2.1-universal-release.apk`** (supports both 64-bit phones `arm64-v8a` and 32-bit streaming sticks `armeabi-v7a` like Chromecast with Google TV).
+- **`Atlas-v1.2.2-universal-release.apk`** (supports both 64-bit phones `arm64-v8a` and 32-bit streaming sticks `armeabi-v7a` like Chromecast with Google TV).
 
 ### 2. Install on Android Phone / Tablet
 1. Open the downloaded `.apk` file from your browser or **Files** app.
@@ -54,7 +54,7 @@ Go to the **[Releases](../../releases)** page and download:
 2. Install a file transfer / downloader app (such as **Downloader** or **Send Files to TV**) from Google Play, or use ADB from a computer:
    ```bash
    adb connect <TV_IP>:5555
-   adb install -r Atlas-v1.2.1-universal-release.apk
+   adb install -r Atlas-v1.2.2-universal-release.apk
    ```
 3. Launch **Atlas** from your TV Apps row.
 
@@ -91,7 +91,7 @@ Go to the **[Releases](../../releases)** page and download:
 This repository includes a GitHub Actions workflow (`.github/workflows/build-apk.yml`) that compiles the Go `gomobile` core (`anthologycore.aar`) and builds universal Debug & Release APKs automatically.
 
 - **Push to `main`**: Builds APKs and uploads them as GitHub Actions artifacts (`atlas-android-apks`).
-- **Push a version tag** (e.g. `git tag v1.2.1 && git push origin v1.2.1`): Builds APKs and automatically publishes them to **GitHub Releases**.
+- **Push a version tag** (e.g. `git tag v1.2.2 && git push origin v1.2.2`): Builds APKs and automatically publishes them to **GitHub Releases**.
 
 ### Local Build Requirements
 - JDK 17

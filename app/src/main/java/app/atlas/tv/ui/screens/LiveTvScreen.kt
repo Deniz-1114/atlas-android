@@ -127,6 +127,7 @@ fun LiveTvScreen(
     var showGuide by remember { mutableStateOf(false) }
     var guideLoading by remember { mutableStateOf(false) }
     var guideSchedules by remember { mutableStateOf<List<EPGChannelSchedule>>(emptyList()) }
+    var guideQuery by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
@@ -489,6 +490,23 @@ fun LiveTvScreen(
                         )
                     }
                     Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = guideQuery,
+                        onValueChange = { guideQuery = it.take(80) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Program, kanal veya kategori ara") },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Program rehberinde ara") },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AtlasColors.Accent,
+                            unfocusedBorderColor = AtlasColors.CardBorder,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedLabelColor = AtlasColors.Accent,
+                            unfocusedLabelColor = AtlasColors.TextSecondary
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
                     when {
                         guideLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = AtlasColors.Accent)
@@ -515,12 +533,38 @@ fun LiveTvScreen(
                                     }
                                 }
                                 LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    items(guideSchedules, key = { it.channelId }) { schedule ->
+                                    items(
+                                        guideSchedules.filter { schedule ->
+                                            val channel = channels.firstOrNull { it.id == schedule.channelId || it.key == schedule.channelKey }
+                                            val categoryMatch = when (selectedGroup) {
+                                                "Tümü" -> true
+                                                "Favoriler" -> channel?.let { favoriteIds.contains(it.id) } == true
+                                                else -> schedule.group.equals(selectedGroup, ignoreCase = true)
+                                            }
+                                            val textMatch = guideQuery.isBlank() || schedule.channelName.contains(guideQuery, true) ||
+                                                schedule.group.contains(guideQuery, true) || schedule.programmes.any {
+                                                    it.title.contains(guideQuery, true) || it.description.contains(guideQuery, true)
+                                                }
+                                            categoryMatch && textMatch
+                                        },
+                                        key = { it.channelId }
+                                    ) { schedule ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth().height(82.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(modifier = Modifier.width(140.dp).padding(end = 8.dp)) {
+                                            Column(
+                                                modifier = Modifier.width(140.dp).padding(end = 8.dp).clickable {
+                                                    showGuide = false
+                                                    selectedGroup = if (schedule.group in groups) schedule.group else "Tümü"
+                                                    query = schedule.channelName
+                                                    showTvSearch = true
+                                                    scope.launch {
+                                                        delay(120)
+                                                        runCatching { firstChannelFocus.requestFocus() }
+                                                    }
+                                                }
+                                            ) {
                                                 Text(schedule.channelName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                 if (schedule.group.isNotBlank()) Text(schedule.group, color = AtlasColors.TextSecondary, fontSize = 10.sp, maxLines = 1)
                                             }
@@ -536,7 +580,11 @@ fun LiveTvScreen(
                                                         modifier = Modifier.offset(x = nowOffsetDp).width(2.dp).height(78.dp)
                                                             .background(AtlasColors.Accent.copy(alpha = 0.9f))
                                                     )
-                                                    schedule.programmes.forEach { programme ->
+                                                    schedule.programmes.filter { programme ->
+                                                        guideQuery.isBlank() || schedule.channelName.contains(guideQuery, true) ||
+                                                            schedule.group.contains(guideQuery, true) || programme.title.contains(guideQuery, true) ||
+                                                            programme.description.contains(guideQuery, true)
+                                                    }.forEach { programme ->
                                                         val leftMinutes = ((programme.startUnix - windowStart) / 60.0).coerceAtLeast(0.0)
                                                         val rightMinutes = ((programme.stopUnix - windowStart) / 60.0).coerceAtMost(360.0)
                                                         val minutes = rightMinutes - leftMinutes

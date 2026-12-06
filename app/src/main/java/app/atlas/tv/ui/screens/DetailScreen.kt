@@ -142,7 +142,7 @@ fun DetailScreen(
         }
     }
 
-    LaunchedEffect(mediaType, tmdbId, profileProtection.adultContentAllowed) {
+    LaunchedEffect(mediaType, tmdbId, profileProtection.adultContentAllowed, profileProtection.maximumAge, profileProtection.allowUnrated, profileProtection.enabled) {
         loading = true
         details = null
         errorMsg = null
@@ -150,9 +150,9 @@ fun DetailScreen(
         selectedSource = null
         try {
             val det = app.repository.getDetails(mediaType, tmdbId)
-            if (det.isAdult == true && !profileProtection.adultContentAllowed) {
+            if ((det.isAdult == true && !profileProtection.adultContentAllowed) || !profileProtection.allowsRating(det.contentRating)) {
                 details = null
-                errorMsg = "Bu profil için yetişkin içerikleri kısıtlanmıştır. Ayarlar'dan profil PIN'iyle izin verebilirsiniz."
+                errorMsg = "Bu içerik, profilin yaş derecelendirmesi veya derecelendirilmemiş içerik politikası tarafından kısıtlanmıştır. Ayarları değiştirmek için profil PIN'i gerekir."
                 loading = false
                 return@LaunchedEffect
             }

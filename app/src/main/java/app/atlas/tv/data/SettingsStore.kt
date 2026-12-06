@@ -80,6 +80,8 @@ class SettingsStore(private val context: Context) {
         private const val BASE_CAPTION_SCALE = "playback_caption_scale"
         private const val BASE_CAPTION_BACKGROUND = "playback_caption_background"
         private const val BASE_CAPTION_BOTTOM_PADDING = "playback_caption_bottom_padding"
+        private const val BASE_CAPTION_COLOR = "playback_caption_color"
+        private const val BASE_CAPTION_OUTLINE = "playback_caption_outline"
         private const val BASE_WATCHLIST = "vod_watchlist_json"
         private const val BASE_WATCH_HISTORY = "vod_watch_history_json"
         private const val BASE_EPG_REMINDERS = "epg_reminders_json"
@@ -87,6 +89,8 @@ class SettingsStore(private val context: Context) {
         private const val BASE_PARENTAL_ENABLED = "profile_parental_enabled"
         private const val BASE_PARENTAL_PIN = "profile_parental_pin_hash"
         private const val BASE_ADULT_CONTENT_ALLOWED = "profile_adult_content_allowed"
+        private const val BASE_MAXIMUM_AGE = "profile_maximum_age"
+        private const val BASE_ALLOW_UNRATED = "profile_allow_unrated"
         private const val BASE_SOURCE_RELIABILITY = "source_reliability_json"
 
         private fun profileKey(base: String, profileId: String): Preferences.Key<String> =
@@ -135,7 +139,9 @@ class SettingsStore(private val context: Context) {
         ProfileProtection(
             enabled = prefs[profileKey(BASE_PARENTAL_ENABLED, pid)]?.toBooleanStrictOrNull() ?: false,
             pinConfigured = !prefs[profileKey(BASE_PARENTAL_PIN, pid)].isNullOrBlank(),
-            adultContentAllowed = prefs[profileKey(BASE_ADULT_CONTENT_ALLOWED, pid)]?.toBooleanStrictOrNull() ?: false
+            adultContentAllowed = prefs[profileKey(BASE_ADULT_CONTENT_ALLOWED, pid)]?.toBooleanStrictOrNull() ?: false,
+            maximumAge = prefs[profileKey(BASE_MAXIMUM_AGE, pid)]?.toIntOrNull()?.coerceIn(0, 18) ?: 18,
+            allowUnrated = prefs[profileKey(BASE_ALLOW_UNRATED, pid)]?.toBooleanStrictOrNull() ?: true
         )
     }
 
@@ -214,6 +220,53 @@ class SettingsStore(private val context: Context) {
         )
     }
 
+    /** Merge another device's exported profile backup without discarding local history or progress.
+     * Lists are unioned, resume positions keep the furthest point, and imported playback choices win.
+     */
+    suspend fun mergeBackupJson(raw: String) {
+        require(raw.length <= 8_000_000) { "Backup file is too large" }
+        val incoming = runCatching { json.decodeFromString<AtlasBackup>(raw) }
+            .getOrElse { throw IllegalArgumentException("Invalid Atlas backup", it) }
+        require(incoming.schemaVersion == 1) { "Unsupported backup version" }
+        val local = runCatching { json.decodeFromString<AtlasBackup>(exportBackupJson()) }
+            .getOrElse { throw IllegalStateException("Could not read local profile data", it) }
+        val mergedProfiles = (local.profiles + incoming.profiles)
+            .filter { it.id.matches(Regex("[A-Za-z0-9_-]{1,64}")) }
+            .distinctBy { it.id }
+            .take(6)
+            .toMutableList()
+        if (mergedProfiles.none { it.id == "default" }) mergedProfiles.add(0, UserProfile("default", "Ana Profil"))
+        val mergedData = mergedProfiles.associate { profile ->
+            val mine = local.profileData[profile.id] ?: ProfileBackup()
+            val theirs = incoming.profileData[profile.id] ?: mine
+            val mergedCollections = (mine.collections + theirs.collections).groupBy { it.id }
+                .map { (id, rows) ->
+                    val newest = rows.last()
+                    newest.copy(items = (rows.flatMap { it.items }).distinctBy { "${it.type}:${it.id}" }.take(500))
+                }.take(100)
+            profile.id to ProfileBackup(
+                resumePositions = (mine.resumePositions.keys + theirs.resumePositions.keys).associateWith { key ->
+                    maxOf(mine.resumePositions[key] ?: 0L, theirs.resumePositions[key] ?: 0L)
+                },
+                continueWatching = (theirs.continueWatching + mine.continueWatching).groupBy { it.key }
+                    .map { (_, rows) -> rows.maxBy { it.updatedAtMs }.copy(positionMs = rows.maxOf { it.positionMs }) }
+                    .sortedByDescending { it.updatedAtMs }.take(24),
+                favoriteLiveIds = (mine.favoriteLiveIds + theirs.favoriteLiveIds).distinct().take(500),
+                recentSearches = (theirs.recentSearches + mine.recentSearches).distinct().take(8),
+                playbackPreferences = theirs.playbackPreferences,
+                watchlist = (mine.watchlist + theirs.watchlist).distinctBy { "${it.type}:${it.id}" }.take(500),
+                watchHistory = (theirs.watchHistory + mine.watchHistory).distinctBy { "${it.type}:${it.id}" }.take(500),
+                epgReminders = (mine.epgReminders + theirs.epgReminders).distinctBy { it.id }.take(100),
+                collections = mergedCollections
+            )
+        }
+        val currentActive = local.activeProfileId.takeIf { id -> mergedProfiles.any { it.id == id } } ?: "default"
+        restoreBackupJson(json.encodeToString(AtlasBackup(
+            exportedAtMs = System.currentTimeMillis(), profiles = mergedProfiles,
+            activeProfileId = currentActive, profileData = mergedData
+        )))
+    }
+
     suspend fun restoreBackupJson(raw: String) {
         require(raw.length <= 8_000_000) { "Backup file is too large" }
         val backup = runCatching { json.decodeFromString<AtlasBackup>(raw) }
@@ -240,7 +293,7 @@ class SettingsStore(private val context: Context) {
                 listOf(
                     BASE_RESUME_MAP, BASE_CONTINUE_WATCHING, BASE_FAVORITE_LIVE_IDS,
                     BASE_RECENT_SEARCHES, BASE_PLAYBACK_SPEED, BASE_ASPECT_MODE,
-                    BASE_SUBTITLE_LANGUAGE, BASE_LOCAL_SUBTITLE_URI, BASE_AUTO_PLAY_NEXT, BASE_CAPTION_SCALE, BASE_CAPTION_BACKGROUND, BASE_CAPTION_BOTTOM_PADDING,
+                    BASE_SUBTITLE_LANGUAGE, BASE_LOCAL_SUBTITLE_URI, BASE_AUTO_PLAY_NEXT, BASE_CAPTION_SCALE, BASE_CAPTION_BACKGROUND, BASE_CAPTION_BOTTOM_PADDING, BASE_CAPTION_COLOR, BASE_CAPTION_OUTLINE,
                     BASE_WATCHLIST, BASE_WATCH_HISTORY,
                     BASE_EPG_REMINDERS, BASE_COLLECTIONS
                 ).forEach { base -> prefs.remove(profileKey(base, id)) }
@@ -261,6 +314,8 @@ class SettingsStore(private val context: Context) {
                 prefs[profileKey(BASE_CAPTION_SCALE, id)] = data.playbackPreferences.captionScale.coerceIn(0.75f, 1.5f).toString()
                 prefs[profileKey(BASE_CAPTION_BACKGROUND, id)] = data.playbackPreferences.captionBackground.takeIf { it in setOf("SHADOW", "DARK", "BOX") } ?: "SHADOW"
                 prefs[profileKey(BASE_CAPTION_BOTTOM_PADDING, id)] = data.playbackPreferences.captionBottomPadding.coerceIn(0.02f, 0.25f).toString()
+                prefs[profileKey(BASE_CAPTION_COLOR, id)] = data.playbackPreferences.captionColor.takeIf { it in setOf("WHITE", "YELLOW", "CYAN") } ?: "WHITE"
+                prefs[profileKey(BASE_CAPTION_OUTLINE, id)] = data.playbackPreferences.captionOutline.takeIf { it in setOf("NONE", "SHADOW", "OUTLINE") } ?: "SHADOW"
                 prefs[profileKey(BASE_WATCHLIST, id)] = json.encodeToString(data.watchlist.take(200))
                 prefs[profileKey(BASE_WATCH_HISTORY, id)] = json.encodeToString(data.watchHistory.take(100))
                 prefs[profileKey(BASE_EPG_REMINDERS, id)] = json.encodeToString(data.epgReminders.take(100))
@@ -375,13 +430,31 @@ class SettingsStore(private val context: Context) {
         }
     }
 
+    suspend fun updateCaptionColor(color: String) {
+        val clean = color.takeIf { it in setOf("WHITE", "YELLOW", "CYAN") } ?: "WHITE"
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_CAPTION_COLOR, pid)] = clean
+        }
+    }
+
+    suspend fun updateCaptionOutline(outline: String) {
+        val clean = outline.takeIf { it in setOf("NONE", "SHADOW", "OUTLINE") } ?: "SHADOW"
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_CAPTION_OUTLINE, pid)] = clean
+        }
+    }
+
     suspend fun getProfileProtection(profileId: String): ProfileProtection {
         val prefs = context.dataStore.data.first()
         val pin = prefs[profileKey(BASE_PARENTAL_PIN, profileId)].orEmpty()
         return ProfileProtection(
             enabled = prefs[profileKey(BASE_PARENTAL_ENABLED, profileId)]?.toBooleanStrictOrNull() ?: false,
             pinConfigured = pin.isNotBlank(),
-            adultContentAllowed = prefs[profileKey(BASE_ADULT_CONTENT_ALLOWED, profileId)]?.toBooleanStrictOrNull() ?: false
+            adultContentAllowed = prefs[profileKey(BASE_ADULT_CONTENT_ALLOWED, profileId)]?.toBooleanStrictOrNull() ?: false,
+            maximumAge = prefs[profileKey(BASE_MAXIMUM_AGE, profileId)]?.toIntOrNull()?.coerceIn(0, 18) ?: 18,
+            allowUnrated = prefs[profileKey(BASE_ALLOW_UNRATED, profileId)]?.toBooleanStrictOrNull() ?: true
         )
     }
 
@@ -403,6 +476,20 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
             prefs[profileKey(BASE_ADULT_CONTENT_ALLOWED, pid)] = allowed.toString()
+        }
+    }
+
+    suspend fun updateMaximumAge(age: Int) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_MAXIMUM_AGE, pid)] = age.coerceIn(0, 18).toString()
+        }
+    }
+
+    suspend fun updateAllowUnrated(allowed: Boolean) {
+        context.dataStore.edit { prefs ->
+            val pid = prefs[KEY_ACTIVE_PROFILE]?.takeIf { it.isNotBlank() } ?: "default"
+            prefs[profileKey(BASE_ALLOW_UNRATED, pid)] = allowed.toString()
         }
     }
 
@@ -433,6 +520,8 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs.remove(profileKey(BASE_PARENTAL_PIN, profileId))
             prefs.remove(profileKey(BASE_ADULT_CONTENT_ALLOWED, profileId))
+            prefs.remove(profileKey(BASE_MAXIMUM_AGE, profileId))
+            prefs.remove(profileKey(BASE_ALLOW_UNRATED, profileId))
             prefs[profileKey(BASE_PARENTAL_ENABLED, profileId)] = "false"
         }
     }
@@ -517,6 +606,8 @@ class SettingsStore(private val context: Context) {
             prefs.remove(profileKey(BASE_CAPTION_SCALE, profileId))
             prefs.remove(profileKey(BASE_CAPTION_BACKGROUND, profileId))
             prefs.remove(profileKey(BASE_CAPTION_BOTTOM_PADDING, profileId))
+            prefs.remove(profileKey(BASE_CAPTION_COLOR, profileId))
+            prefs.remove(profileKey(BASE_CAPTION_OUTLINE, profileId))
             prefs.remove(profileKey(BASE_WATCHLIST, profileId))
             prefs.remove(profileKey(BASE_WATCH_HISTORY, profileId))
             prefs.remove(profileKey(BASE_COLLECTIONS, profileId))
@@ -524,6 +615,8 @@ class SettingsStore(private val context: Context) {
             prefs.remove(profileKey(BASE_PARENTAL_ENABLED, profileId))
             prefs.remove(profileKey(BASE_PARENTAL_PIN, profileId))
             prefs.remove(profileKey(BASE_ADULT_CONTENT_ALLOWED, profileId))
+            prefs.remove(profileKey(BASE_MAXIMUM_AGE, profileId))
+            prefs.remove(profileKey(BASE_ALLOW_UNRATED, profileId))
             prefs.remove(profileKey(BASE_SOURCE_RELIABILITY, profileId))
         }
     }
@@ -815,7 +908,9 @@ class SettingsStore(private val context: Context) {
         localSubtitleUri = prefs[profileKey(BASE_LOCAL_SUBTITLE_URI, profileId)].orEmpty(),
         captionScale = prefs[profileKey(BASE_CAPTION_SCALE, profileId)]?.toFloatOrNull()?.coerceIn(0.75f, 1.5f) ?: 1.0f,
         captionBackground = prefs[profileKey(BASE_CAPTION_BACKGROUND, profileId)]?.takeIf { it in setOf("SHADOW", "DARK", "BOX") } ?: "SHADOW",
-        captionBottomPadding = prefs[profileKey(BASE_CAPTION_BOTTOM_PADDING, profileId)]?.toFloatOrNull()?.coerceIn(0.02f, 0.25f) ?: 0.08f
+        captionBottomPadding = prefs[profileKey(BASE_CAPTION_BOTTOM_PADDING, profileId)]?.toFloatOrNull()?.coerceIn(0.02f, 0.25f) ?: 0.08f,
+        captionColor = prefs[profileKey(BASE_CAPTION_COLOR, profileId)]?.takeIf { it in setOf("WHITE", "YELLOW", "CYAN") } ?: "WHITE",
+        captionOutline = prefs[profileKey(BASE_CAPTION_OUTLINE, profileId)]?.takeIf { it in setOf("NONE", "SHADOW", "OUTLINE") } ?: "SHADOW"
     )
 
     private fun decodeSourceReliability(raw: String?): Map<String, SourceReliability> {

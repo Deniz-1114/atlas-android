@@ -92,6 +92,7 @@ data class TMDBFullDetails(
     val rating: Double = 0.0,
     val overview: String = "",
     @SerialName("is_adult") val isAdult: Boolean? = null,
+    @SerialName("content_rating") val contentRating: String = "",
     @SerialName("poster_url") val posterUrl: String = "",
     @SerialName("backdrop_url") val backdropUrl: String = "",
     val genres: List<String> = emptyList(),
@@ -287,7 +288,9 @@ data class PlaybackPreferences(
     val localSubtitleUri: String = "",
     val captionScale: Float = 1.0f,
     val captionBackground: String = "SHADOW",
-    val captionBottomPadding: Float = 0.08f
+    val captionBottomPadding: Float = 0.08f,
+    val captionColor: String = "WHITE",
+    val captionOutline: String = "SHADOW"
 )
 
 @Immutable
@@ -417,8 +420,26 @@ data class SourceReliability(
 data class ProfileProtection(
     val enabled: Boolean = false,
     val pinConfigured: Boolean = false,
-    val adultContentAllowed: Boolean = false
-)
+    val adultContentAllowed: Boolean = false,
+    val maximumAge: Int = 18,
+    val allowUnrated: Boolean = true
+) {
+    fun allowsRating(value: String?): Boolean {
+        if (!enabled) return true
+        val rating = value?.trim()?.uppercase().orEmpty()
+        if (rating.isBlank()) return allowUnrated
+        val age = when (rating) {
+            "G", "TV-Y", "TV-G" -> 0
+            "TV-Y7" -> 7
+            "PG", "TV-PG" -> 10
+            "PG-13", "TV-14" -> 13
+            "R", "TV-MA" -> 17
+            "NC-17", "X" -> 18
+            else -> return allowUnrated
+        }
+        return age <= maximumAge
+    }
+}
 
 @Serializable
 data class MediaCollection(
