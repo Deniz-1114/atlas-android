@@ -70,6 +70,7 @@ import app.atlas.tv.ui.components.AtlasStateMessage
 import app.atlas.tv.ui.components.MediaCard
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.rememberTvTextFieldActivation
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -105,6 +106,7 @@ fun SearchScreen(
 
     val filterFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
+    val searchFieldActivation = rememberTvTextFieldActivation(isTv)
 
     LaunchedEffect(Unit) {
         trendingPreview = runCatching { app.repository.getHome().trending }.getOrDefault(emptyList())
@@ -212,7 +214,7 @@ fun SearchScreen(
         ) {
             Text(
                 text = "Ara",
-                color = Color.White,
+                color = AtlasColors.TextPrimary,
                 fontSize = if (isTv) 24.sp else 22.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -244,6 +246,7 @@ fun SearchScreen(
         ) {
             OutlinedTextField(
                 value = query,
+                readOnly = searchFieldActivation.readOnly,
                 onValueChange = { query = it },
                 placeholder = { Text("Film, dizi veya anime ara...", color = AtlasColors.TextSecondary) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AtlasColors.TextSecondary) },
@@ -288,13 +291,14 @@ fun SearchScreen(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = AtlasColors.Accent,
                     unfocusedBorderColor = AtlasColors.CardBorder,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    focusedTextColor = AtlasColors.TextPrimary,
+                    unfocusedTextColor = AtlasColors.TextPrimary,
                     focusedContainerColor = AtlasColors.Surface,
                     unfocusedContainerColor = AtlasColors.Surface
                 ),
                 modifier = Modifier
                     .weight(1f)
+                    .then(searchFieldActivation.modifier)
                     .onFocusChanged { textFocused = it.isFocused }
                     .onPreviewKeyEvent { ev ->
                         if (isTv && ev.type == KeyEventType.KeyDown) {
@@ -421,7 +425,7 @@ fun SearchScreen(
             if (query.trim().length < 2) {
                 Text(
                     text = "Trend Olanlar",
-                    color = Color.White,
+                    color = AtlasColors.TextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(bottom = 8.dp)

@@ -87,9 +87,11 @@ import app.atlas.tv.data.TMDBEpisode
 import app.atlas.tv.data.TMDBFullDetails
 import app.atlas.tv.ui.components.MediaCarousel
 import app.atlas.tv.ui.components.TvChip
+import app.atlas.tv.ui.components.tvClickable
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
+import app.atlas.tv.ui.theme.AtlasShapes
 import app.atlas.tv.ui.theme.mediaTypeLabel
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -349,8 +351,8 @@ fun DetailScreen(
                             Brush.verticalGradient(
                                 listOf(
                                     Color.Black.copy(alpha = 0.35f),
-                                    AtlasColors.Background.copy(alpha = 0.7f),
-                                    AtlasColors.Background
+                                    AtlasColors.Backdrop.copy(alpha = 0.7f),
+                                    AtlasColors.Backdrop
                                 )
                             )
                         )
@@ -599,7 +601,7 @@ fun DetailScreen(
                 // Discovered Sources Preview
                 Spacer(modifier = Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Kaynaklar:", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Kaynaklar:", color = AtlasColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(modifier = Modifier.width(8.dp))
                     if (loadingSources) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = AtlasColors.Sky)
@@ -637,7 +639,7 @@ fun DetailScreen(
                 Column(modifier = Modifier.padding(top = 18.dp)) {
                     Text(
                         text = "Oyuncular",
-                        color = Color.White,
+                        color = AtlasColors.TextPrimary,
                         fontSize = if (isTv) 20.sp else 18.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp)
@@ -663,7 +665,7 @@ fun DetailScreen(
         if (isSeries && det.seasons.isNotEmpty()) {
             item(key = "seasons") {
                 Column(modifier = Modifier.padding(top = 18.dp, start = if (isTv) 22.dp else 16.dp, end = if (isTv) 22.dp else 16.dp)) {
-                    Text("Bölümler", color = Color.White, fontSize = if (isTv) 20.sp else 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Bölümler", color = AtlasColors.TextPrimary, fontSize = if (isTv) 20.sp else 18.sp, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(det.seasons, key = { it.seasonNumber }) { s ->
@@ -808,7 +810,7 @@ private fun CastMemberCard(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .focusable()
             .padding(4.dp)
     ) {
@@ -834,7 +836,7 @@ private fun CastMemberCard(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = member.name,
-            color = if (focused) Color.White else AtlasColors.TextPrimary,
+            color = AtlasColors.TextPrimary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
@@ -878,7 +880,7 @@ private fun EpisodeRow(
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = AtlasShapes.Control,
         color = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
         border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
         modifier = Modifier
@@ -889,7 +891,7 @@ private fun EpisodeRow(
                 scaleY = scale
             }
             .onFocusChanged { focused = it.isFocused }
-            .clickable(onClick = onClick)
+            .tvClickable(onClick = onClick)
             .focusable()
     ) {
         Row(
@@ -923,7 +925,7 @@ private fun EpisodeRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "${episode.episodeNumber}. ${episode.name.ifBlank { "Bölüm ${episode.episodeNumber}" }}",
-                    color = Color.White,
+                    color = AtlasColors.TextPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

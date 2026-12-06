@@ -843,7 +843,7 @@ fun PlayerScreen(
             ) {
                 Text(
                     text = liveStatusBanner.orEmpty(),
-                    color = Color.White,
+                    color = AtlasColors.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
@@ -951,7 +951,7 @@ fun PlayerScreen(
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
                         text = nextEpisodeArgs?.let { "Sonraki Bölüm: S${it.season} • B${it.episode}" } ?: "Dizi sona erdi",
-                        color = Color.White,
+                        color = AtlasColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -1012,7 +1012,7 @@ fun PlayerScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = currentArgs.title,
-                            color = Color.White,
+                            color = AtlasColors.TextPrimary,
                             fontSize = if (isTv) 21.sp else 18.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -1340,7 +1340,7 @@ fun PlayerScreen(
         AlertDialog(
             onDismissRequest = { showSourcesDialog = false },
             containerColor = AtlasColors.Surface,
-            title = { Text("Kaynak & Ses Seç", color = Color.White) },
+            title = { Text("Kaynak & Ses Seç", color = AtlasColors.TextPrimary) },
             text = {
                 LazyColumn(modifier = Modifier.height(300.dp)) {
                     if (currentArgs.provider.isNotBlank()) {
@@ -1441,7 +1441,7 @@ fun PlayerScreen(
                                 TvDialogOptionRow(
                                     text = label,
                                     selected = selected,
-                                    textColor = if (src.alive) Color.White else AtlasColors.TextSecondary,
+                                    textColor = if (src.alive) AtlasColors.TextPrimary else AtlasColors.TextSecondary,
                                     onClick = {
                                         currentArgs = currentArgs.copy(provider = src.name)
                                         liveAutoRetryCount = 0
@@ -1496,7 +1496,7 @@ fun PlayerScreen(
         AlertDialog(
             onDismissRequest = { showSubtitlesDialog = false },
             containerColor = AtlasColors.Surface,
-            title = { Text("Altyazı Seçimi", color = Color.White) },
+            title = { Text("Altyazı Seçimi", color = AtlasColors.TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     TvPillButton(

@@ -66,8 +66,10 @@ import app.atlas.tv.ui.components.MediaCard
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.rememberTvTextFieldActivation
 import app.atlas.tv.ui.components.tvTextFieldFocusExit
 import app.atlas.tv.ui.theme.AtlasColors
+import app.atlas.tv.ui.theme.AtlasShapes
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.io.File
@@ -94,6 +96,7 @@ fun LibraryScreen(
     var showCreateCollection by remember { mutableStateOf(false) }
     var newCollectionName by remember { mutableStateOf("") }
     var showSortMenu by remember { mutableStateOf(false) }
+    val collectionNameActivation = rememberTvTextFieldActivation(isTv)
 
     suspend fun reload() {
         loading = true
@@ -132,7 +135,7 @@ fun LibraryScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Kitaplığım", color = Color.White, fontSize = if (isTv) 24.sp else 22.sp, fontWeight = FontWeight.Bold)
+            Text("Kitaplığım", color = AtlasColors.TextPrimary, fontSize = if (isTv) 24.sp else 22.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TvIconButton(
                     icon = Icons.Default.Add,
@@ -332,10 +335,11 @@ fun LibraryScreen(
                 Column {
                     OutlinedTextField(
                         value = newCollectionName,
+                        readOnly = collectionNameActivation.readOnly,
                         onValueChange = { newCollectionName = it.take(32) },
                         label = { Text("Koleksiyon adı") },
                         singleLine = true,
-                        modifier = Modifier.tvTextFieldFocusExit(isTv)
+                        modifier = Modifier.then(collectionNameActivation.modifier).tvTextFieldFocusExit(isTv)
                     )
                     Text("Koleksiyonlar bu profile özel olarak kaydedilir.", color = AtlasColors.TextSecondary)
                 }
@@ -371,7 +375,7 @@ private fun OfflineDownloadRow(
     val file = remember(item.filePath) { File(item.filePath) }
     val sizeMb = if (file.exists()) file.length() / (1024L * 1024L) else 0L
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = AtlasShapes.Control,
         color = AtlasColors.Surface,
         border = BorderStroke(1.dp, AtlasColors.CardBorder),
         modifier = Modifier.fillMaxWidth()
@@ -393,7 +397,7 @@ private fun OfflineDownloadRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.title,
-                    color = Color.White,
+                    color = AtlasColors.TextPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
