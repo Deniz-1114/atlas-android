@@ -1,13 +1,8 @@
 package app.atlas.tv.ui.screens
 
-import android.net.Uri
-import android.view.View
-import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.FrameLayout
-import org.json.JSONTokener
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -137,46 +132,6 @@ private val OFFICIAL_LIVE_PAGES = listOf(
     OfficialLivePage("Halk TV", "https://halktv.com.tr/canli-yayin"),
     OfficialLivePage("Beyaz TV", "https://www.beyaztv.com.tr/canli-yayin")
 )
-
-private class LivePlayerChromeClient(
-    private val container: FrameLayout,
-    private val webView: WebView,
-    private val onFullscreenChanged: (Boolean) -> Unit
-) : WebChromeClient() {
-    private var customView: View? = null
-    private var customViewCallback: CustomViewCallback? = null
-    var isFullscreen: Boolean = false
-        private set
-
-    override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-        if (customView != null) {
-            callback.onCustomViewHidden()
-            return
-        }
-        customView = view
-        customViewCallback = callback
-        webView.visibility = View.GONE
-        container.addView(
-            view,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
-        isFullscreen = true
-        onFullscreenChanged(true)
-    }
-
-    override fun onHideCustomView() {
-        val view = customView ?: return
-        container.removeView(view)
-        customView = null
-        webView.visibility = View.VISIBLE
-        customViewCallback?.onCustomViewHidden()
-        customViewCallback = null
-        isFullscreen = false
-        onFullscreenChanged(false)
-    }
-
-    fun exitFullscreen() = onHideCustomView()
-}
 
 @Composable
 fun LiveTvScreen(
@@ -738,117 +693,68 @@ fun LiveTvScreen(
 
     selectedOfficialPage?.let { page ->
         var pageWebView by remember(page.url) { mutableStateOf<WebView?>(null) }
-        var playerChrome by remember(page.url) { mutableStateOf<LivePlayerChromeClient?>(null) }
-        var isVideoFullscreen by remember(page.url) { mutableStateOf(false) }
         BackHandler {
-            when {
-                isVideoFullscreen -> playerChrome?.exitFullscreen()
-                pageWebView?.canGoBack() == true -> pageWebView?.goBack()
-                else -> selectedOfficialPage = null
-            }
+            val webView = pageWebView
+            if (webView?.canGoBack() == true) webView.goBack() else selectedOfficialPage = null
         }
         Dialog(
             onDismissRequest = { selectedOfficialPage = null },
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { viewContext ->
-                    val container = FrameLayout(viewContext).apply {
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        isFocusableInTouchMode = true
-                    }
-                    val webView = WebView(viewContext).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.loadWithOverviewMode = true
-                        settings.useWideViewPort = true
-                    }
-                    container.addView(
-                        webView,
-                        FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    )
-
-                    val chrome = LivePlayerChromeClient(container, webView) { isFullscreen ->
-                        isVideoFullscreen = isFullscreen
-                    }
-                    playerChrome = chrome
-                    pageWebView = webView
-                    webView.webChromeClient = chrome
-                    webView.webViewClient = object : WebViewClient() {
-                        private var playerLookupStarted = false
-                        private var playerFrameLoaded = false
-
-                        override fun onPageFinished(view: WebView, url: String?) {
-                            super.onPageFinished(view, url)
-                            if (playerLookupStarted || playerFrameLoaded) return
-                            playerLookupStarted = true
-                            probeForPlayerFrame(view, retriesRemaining = 5)
+            Surface(
+                modifier = Modifier.fillMaxSize().padding(if (isTv) 16.dp else 6.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = AtlasColors.Background,
+                border = BorderStroke(1.dp, AtlasColors.CardBorder)
+            ) {
+                Column(modifier = Modifier.fillMaxSize().padding(if (isTv) 14.dp else 8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(page.name, color = AtlasColors.TextPrimary, fontSize = if (isTv) 20.sp else 17.sp, fontWeight = FontWeight.Bold)
+                            Text("Resmi canlı yayın · uygulama içinde", color = AtlasColors.TextSecondary, fontSize = 11.sp)
                         }
-
-                        private fun probeForPlayerFrame(view: WebView, retriesRemaining: Int) {
-                            val script = """
-                                (function() {
-                                  const blocked = /(doubleclick|googlesyndication|adservice|analytics|tracking|\/ads?\/)/i;
-                                  const frames = Array.from(document.querySelectorAll('iframe[src]'))
-                                    .map(frame => ({
-                                      src: frame.src,
-                                      rect: frame.getBoundingClientRect()
-                                    }))
-                                    .filter(frame => frame.src.startsWith('https://') &&
-                                      !blocked.test(frame.src) && frame.rect.width >= 280 && frame.rect.height >= 150)
-                                    .sort((a, b) => (b.rect.width * b.rect.height) - (a.rect.width * a.rect.height));
-                                  return frames.length ? encodeURIComponent(frames[0].src) : '';
-                                })();
-                            """.trimIndent()
-                            view.evaluateJavascript(script) { result ->
-                                val encodedUrl = runCatching {
-                                    JSONTokener(result ?: "\"\"").nextValue() as? String
-                                }.getOrNull().orEmpty()
-                                val frameUrl = Uri.decode(encodedUrl)
-                                val uri = runCatching { Uri.parse(frameUrl) }.getOrNull()
-                                if (uri?.scheme == "https" && !uri.host.isNullOrBlank()) {
-                                    playerFrameLoaded = true
-                                    val safeFrameUrl = uri.toString()
-                                        .replace("&", "&amp;")
-                                        .replace("\"", "&quot;")
-                                        .replace("<", "&lt;")
-                                    val playerOnlyDocument = """
-                                        <!doctype html>
-                                        <html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-                                        <body style="margin:0;background:#000;overflow:hidden">
-                                          <iframe src="$safeFrameUrl" title="${page.name} live player"
-                                            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-                                            allowfullscreen
-                                            style="position:fixed;inset:0;width:100vw;height:100vh;border:0"></iframe>
-                                        </body></html>
-                                    """.trimIndent()
-                                    view.loadDataWithBaseURL(page.url, playerOnlyDocument, "text/html", "UTF-8", null)
-                                } else if (retriesRemaining > 0) {
-                                    view.postDelayed({ probeForPlayerFrame(view, retriesRemaining - 1) }, 900L)
-                                }
+                        TvPillButton(
+                            text = "Yenile",
+                            icon = Icons.Default.Refresh,
+                            onClick = { pageWebView?.reload() }
+                        )
+                        TvIconButton(
+                            icon = Icons.Default.Close,
+                            contentDescription = "Yayını kapat",
+                            onClick = { selectedOfficialPage = null },
+                            size = 40.dp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        factory = { viewContext ->
+                            WebView(viewContext).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.mediaPlaybackRequiresUserGesture = false
+                                webViewClient = WebViewClient()
+                                webChromeClient = WebChromeClient()
+                                pageWebView = this
+                                loadUrl(page.url)
                             }
-                        }
-                    }
-                    webView.loadUrl(page.url)
-                    container
-                },
-                update = { }
-            )
+                        },
+                        update = { }
+                    )
+                }
+            }
         }
         DisposableEffect(page.url) {
             onDispose {
-                playerChrome?.exitFullscreen()
                 pageWebView?.apply {
-                    (parent as? ViewGroup)?.removeView(this)
                     stopLoading()
-                    loadUrl("about:blank")
-                    removeAllViews()
                     destroy()
                 }
                 pageWebView = null
-                playerChrome = null
             }
         }
     }
