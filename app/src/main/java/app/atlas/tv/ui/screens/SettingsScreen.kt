@@ -63,7 +63,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.focusGroup
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
@@ -146,6 +147,8 @@ fun SettingsScreen(isTv: Boolean = false) {
 
     var onDeviceFocused by remember { mutableStateOf(false) }
     var externalFocused by remember { mutableStateOf(false) }
+    val lanSharingFocusRequester = remember { FocusRequester() }
+    val externalAddressFocusRequester = remember { FocusRequester() }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -746,7 +749,6 @@ fun SettingsScreen(isTv: Boolean = false) {
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusGroup()
                     .clip(RoundedCornerShape(14.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -754,6 +756,13 @@ fun SettingsScreen(isTv: Boolean = false) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { onDeviceFocused = it.isFocused }
+                            .onPreviewKeyEvent { event ->
+                                if (isTv && settings.serverMode == ServerMode.ON_DEVICE &&
+                                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown
+                                ) {
+                                    runCatching { lanSharingFocusRequester.requestFocus() }.isSuccess
+                                } else false
+                            }
                             .clickable(role = Role.RadioButton) {
                                 scope.launch {
                                     app.settings.updateServerMode(ServerMode.ON_DEVICE)
@@ -787,6 +796,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                                 Text("Diğer cihazların (Kodi / TV) bu telefona bağlanmasına izin ver", color = AtlasColors.TextSecondary, fontSize = 11.sp)
                             }
                             Switch(
+                                modifier = Modifier.focusRequester(lanSharingFocusRequester),
                                 checked = settings.bindLan,
                                 onCheckedChange = { checked ->
                                     if (checked && !settings.hasValidLanCredentials) {
@@ -896,7 +906,6 @@ fun SettingsScreen(isTv: Boolean = false) {
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .focusGroup()
                     .clip(RoundedCornerShape(14.dp))
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -904,6 +913,11 @@ fun SettingsScreen(isTv: Boolean = false) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { externalFocused = it.isFocused }
+                            .onPreviewKeyEvent { event ->
+                                if (isTv && event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
+                                    runCatching { externalAddressFocusRequester.requestFocus() }.isSuccess
+                                } else false
+                            }
                             .clickable(role = Role.RadioButton, onClick = { selectExternalServerMode() }),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -940,6 +954,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .focusRequester(externalAddressFocusRequester)
                             .tvTextFieldFocusExit(isTv)
                             .onPreviewKeyEvent { ev ->
                                 if (isTv && ev.type == KeyEventType.KeyDown) {
