@@ -1,8 +1,5 @@
 package app.atlas.tv.ui.screens
 
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -58,7 +55,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -90,7 +86,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.atlas.tv.AtlasApp
@@ -116,23 +111,6 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-private data class OfficialLivePage(val name: String, val url: String)
-
-private val OFFICIAL_LIVE_PAGES = listOf(
-    OfficialLivePage("Kanal D", "https://www.kanald.com.tr/canli-yayin"),
-    OfficialLivePage("ATV", "https://www.atv.com.tr/canli-yayin"),
-    OfficialLivePage("TV8", "https://www.tv8.com.tr/canli-yayin"),
-    OfficialLivePage("Show TV", "https://www.showtv.com.tr/canli-yayin"),
-    OfficialLivePage("Star TV", "https://www.startv.com.tr/canli-yayin"),
-    OfficialLivePage("NOW", "https://www.nowtv.com.tr/canli-yayin"),
-    OfficialLivePage("TRT 1", "https://www.tabii.com/tr/watch/live/trt1"),
-    OfficialLivePage("Kanal 7", "https://www.kanal7.com/canli-izle"),
-    OfficialLivePage("CNN Türk", "https://www.cnnturk.com/canli-yayin"),
-    OfficialLivePage("TRT Haber", "https://www.trthaber.com/canli-yayin-izle.html"),
-    OfficialLivePage("Halk TV", "https://halktv.com.tr/canli-yayin"),
-    OfficialLivePage("Beyaz TV", "https://www.beyaztv.com.tr/canli-yayin")
-)
-
 @Composable
 fun LiveTvScreen(
     isTv: Boolean,
@@ -152,7 +130,6 @@ fun LiveTvScreen(
     var showTvSearch by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
-    var selectedOfficialPage by remember { mutableStateOf<OfficialLivePage?>(null) }
     var guideLoading by remember { mutableStateOf(false) }
     var guideSchedules by remember { mutableStateOf<List<EPGChannelSchedule>>(emptyList()) }
     var guideQuery by remember { mutableStateOf("") }
@@ -400,29 +377,6 @@ fun LiveTvScreen(
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(
-            "Resmi Canlı Yayınlar · Uygulama içinde",
-            color = AtlasColors.TextSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(end = 8.dp)
-        ) {
-            items(OFFICIAL_LIVE_PAGES, key = OfficialLivePage::name) { page ->
-                TvChip(
-                    label = page.name,
-                    selected = false,
-                    icon = Icons.Default.PlayArrow,
-                    onClick = { selectedOfficialPage = page }
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(14.dp))
 
         if (loading && channels.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -691,73 +645,6 @@ fun LiveTvScreen(
         }
     }
 
-    selectedOfficialPage?.let { page ->
-        var pageWebView by remember(page.url) { mutableStateOf<WebView?>(null) }
-        BackHandler {
-            val webView = pageWebView
-            if (webView?.canGoBack() == true) webView.goBack() else selectedOfficialPage = null
-        }
-        Dialog(
-            onDismissRequest = { selectedOfficialPage = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            Surface(
-                modifier = Modifier.fillMaxSize().padding(if (isTv) 16.dp else 6.dp),
-                shape = RoundedCornerShape(18.dp),
-                color = AtlasColors.Background,
-                border = BorderStroke(1.dp, AtlasColors.CardBorder)
-            ) {
-                Column(modifier = Modifier.fillMaxSize().padding(if (isTv) 14.dp else 8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(page.name, color = AtlasColors.TextPrimary, fontSize = if (isTv) 20.sp else 17.sp, fontWeight = FontWeight.Bold)
-                            Text("Resmi canlı yayın · uygulama içinde", color = AtlasColors.TextSecondary, fontSize = 11.sp)
-                        }
-                        TvPillButton(
-                            text = "Yenile",
-                            icon = Icons.Default.Refresh,
-                            onClick = { pageWebView?.reload() }
-                        )
-                        TvIconButton(
-                            icon = Icons.Default.Close,
-                            contentDescription = "Yayını kapat",
-                            onClick = { selectedOfficialPage = null },
-                            size = 40.dp
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    AndroidView(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        factory = { viewContext ->
-                            WebView(viewContext).apply {
-                                settings.javaScriptEnabled = true
-                                settings.domStorageEnabled = true
-                                settings.mediaPlaybackRequiresUserGesture = false
-                                webViewClient = WebViewClient()
-                                webChromeClient = WebChromeClient()
-                                pageWebView = this
-                                loadUrl(page.url)
-                            }
-                        },
-                        update = { }
-                    )
-                }
-            }
-        }
-        DisposableEffect(page.url) {
-            onDispose {
-                pageWebView?.apply {
-                    stopLoading()
-                    destroy()
-                }
-                pageWebView = null
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
