@@ -97,6 +97,7 @@ import app.atlas.tv.service.AtlasServerService
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.tvTextFieldFocusExit
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -350,7 +351,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = AtlasColors.Accent,
                                 unfocusedBorderColor = AtlasColors.CardBorder,
@@ -485,7 +486,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                                     .onPreviewKeyEvent { ev ->
                                         if (isTv && ev.type == KeyEventType.KeyDown) {
                                             when (ev.key) {
-                                                Key.DirectionDown, Key.Escape -> {
+                                                Key.DirectionDown, Key.Escape, Key.Back -> {
                                                     keyboardController?.hide()
                                                     focusManager.moveFocus(FocusDirection.Down)
                                                     true
@@ -808,7 +809,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                             label = { Text("Kullanıcı adı") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv)
                         )
                         OutlinedTextField(
                             value = lanPasswordInput,
@@ -817,7 +818,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         TvPillButton(
@@ -934,10 +935,11 @@ fun SettingsScreen(isTv: Boolean = false) {
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tvTextFieldFocusExit(isTv)
                             .onPreviewKeyEvent { ev ->
                                 if (isTv && ev.type == KeyEventType.KeyDown) {
                                     when (ev.key) {
-                                        Key.DirectionDown, Key.Escape -> {
+                                        Key.DirectionDown, Key.Escape, Key.Back -> {
                                             keyboardController?.hide()
                                             focusManager.moveFocus(FocusDirection.Down)
                                             true
@@ -1170,7 +1172,8 @@ fun SettingsScreen(isTv: Boolean = false) {
                         label = { Text("PIN") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true
+                        singleLine = true,
+                        modifier = Modifier.tvTextFieldFocusExit(isTv)
                     )
                 }
             },

@@ -97,6 +97,7 @@ import app.atlas.tv.ui.components.AtlasStateMessage
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.tvTextFieldFocusExit
 import app.atlas.tv.ui.theme.AtlasColors
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -314,7 +315,7 @@ fun LiveTvScreen(
                         .onPreviewKeyEvent { ev ->
                             if (isTv && ev.type == KeyEventType.KeyDown) {
                                 when (ev.key) {
-                                    Key.DirectionDown, Key.Escape -> {
+                                    Key.DirectionDown, Key.Escape, Key.Back -> {
                                         exitChannelSearchToGrid()
                                         true
                                     }
@@ -493,7 +494,7 @@ fun LiveTvScreen(
                     OutlinedTextField(
                         value = guideQuery,
                         onValueChange = { guideQuery = it.take(80) },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv),
                         singleLine = true,
                         label = { Text("Program, kanal veya kategori ara") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Program rehberinde ara") },

@@ -25,7 +25,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -39,6 +47,35 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.ui.theme.AtlasColors
+
+/** Make single-line text fields escapable with a TV remote, even when the on-screen keyboard is open. */
+@Composable
+fun Modifier.tvTextFieldFocusExit(isTv: Boolean): Modifier {
+    if (!isTv) return this
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    return this.onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val direction = when (event.key) {
+            Key.DirectionDown -> FocusDirection.Down
+            Key.DirectionUp -> FocusDirection.Up
+            else -> null
+        }
+        when {
+            direction != null -> {
+                keyboardController?.hide()
+                if (!focusManager.moveFocus(direction)) focusManager.clearFocus(force = true)
+                true
+            }
+            event.key == Key.Back || event.key == Key.Escape -> {
+                keyboardController?.hide()
+                focusManager.clearFocus(force = true)
+                true
+            }
+            else -> false
+        }
+    }
+}
 
 /**
  * TV & touch-friendly primary/secondary pill button with fast GPU-only focus scale.

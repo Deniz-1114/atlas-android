@@ -66,6 +66,7 @@ import app.atlas.tv.ui.components.MediaCard
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.tvTextFieldFocusExit
 import app.atlas.tv.ui.theme.AtlasColors
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -333,7 +334,8 @@ fun LibraryScreen(
                         value = newCollectionName,
                         onValueChange = { newCollectionName = it.take(32) },
                         label = { Text("Koleksiyon adı") },
-                        singleLine = true
+                        singleLine = true,
+                        modifier = Modifier.tvTextFieldFocusExit(isTv)
                     )
                     Text("Koleksiyonlar bu profile özel olarak kaydedilir.", color = AtlasColors.TextSecondary)
                 }
