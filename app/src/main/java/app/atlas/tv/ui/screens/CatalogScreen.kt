@@ -148,7 +148,7 @@ fun CatalogScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = Color.White,
+                    color = AtlasColors.TextPrimary,
                     fontSize = if (isTv) 24.sp else 20.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,

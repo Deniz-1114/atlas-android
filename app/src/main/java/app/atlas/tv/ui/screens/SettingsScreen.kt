@@ -100,8 +100,11 @@ import app.atlas.tv.service.AtlasServerService
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.tvClickable
+import app.atlas.tv.ui.components.rememberTvTextFieldActivation
 import app.atlas.tv.ui.components.tvTextFieldFocusExit
 import app.atlas.tv.ui.theme.AtlasColors
+import app.atlas.tv.ui.theme.AtlasShapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -151,6 +154,14 @@ fun SettingsScreen(isTv: Boolean = false) {
     var externalFocused by remember { mutableStateOf(false) }
     val lanSharingFocusRequester = remember { FocusRequester() }
     val externalAddressFocusRequester = remember { FocusRequester() }
+    val parentalPinFieldActivation = rememberTvTextFieldActivation(isTv)
+    val profileNameFieldActivation = rememberTvTextFieldActivation(isTv)
+    val lanUsernameFieldActivation = rememberTvTextFieldActivation(isTv)
+    val lanPasswordFieldActivation = rememberTvTextFieldActivation(isTv)
+    val externalAddressFieldActivation = rememberTvTextFieldActivation(isTv)
+    val externalUsernameFieldActivation = rememberTvTextFieldActivation(isTv)
+    val externalPasswordFieldActivation = rememberTvTextFieldActivation(isTv)
+    val switchPinFieldActivation = rememberTvTextFieldActivation(isTv)
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -288,29 +299,66 @@ fun SettingsScreen(isTv: Boolean = false) {
             .verticalScroll(rememberScrollState())
             .padding(horizontal = if (isTv) 22.dp else 16.dp, vertical = 16.dp)
     ) {
-        Text("Ayarlar", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("Ayarlar", color = AtlasColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Spacer(modifier = Modifier.height(10.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("profile" to "Profil", "playback" to "Oynatma", "data" to "Veri", "server" to "Sunucu").forEach { (key, label) ->
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("profile" to "Profil", "playback" to "Oynatma", "appearance" to "Görünüm", "data" to "Veri", "server" to "Sunucu").forEach { (key, label) ->
                 TvChip(label = label, selected = settingsCategory == key, onClick = { settingsCategory = key })
             }
         }
         Spacer(modifier = Modifier.height(14.dp))
 
-        if (settingsCategory == "profile") {
-            // Local User Profiles Card
+        if (settingsCategory == "appearance") {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = AtlasShapes.Card,
                 color = AtlasColors.Surface,
                 border = BorderStroke(1.dp, AtlasColors.CardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Text("Görünüm", color = AtlasColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Ekran temasını ve vurgu rengini seçin.", color = AtlasColors.TextSecondary, fontSize = 13.sp)
+                    Text("Tema", color = AtlasColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("dark" to "Koyu", "light" to "Açık").forEach { (mode, label) ->
+                            TvChip(
+                                label = label,
+                                selected = settings.themeMode == mode,
+                                onClick = { scope.launch { app.settings.updateThemeMode(mode) } }
+                            )
+                        }
+                    }
+                    Text("Renk paleti", color = AtlasColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("coral" to "Mercan", "ocean" to "Okyanus", "forest" to "Orman", "violet" to "Menekşe").forEach { (palette, label) ->
+                            TvChip(
+                                label = label,
+                                selected = settings.colorPalette == palette,
+                                onClick = { scope.launch { app.settings.updateColorPalette(palette) } }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (settingsCategory == "profile") {
+            // Local User Profiles Card
+            Surface(
+                shape = AtlasShapes.Card,
+                color = AtlasColors.Surface,
+                border = BorderStroke(1.dp, AtlasColors.CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Person, contentDescription = null, tint = AtlasColors.Accent)
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
-                            Text("Kullanıcı Profilleri", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Kullanıcı Profilleri", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Text("Devam Et, Favori Kanallar ve Son Aramalar profile göre ayrılır.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
                         }
                     }
@@ -337,14 +385,14 @@ fun SettingsScreen(isTv: Boolean = false) {
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text("Profil PIN koruması", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text("Profil PIN koruması", color = AtlasColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Text("Profil değiştirmek için 4–12 haneli PIN iste.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
                         }
                         Text(
@@ -357,17 +405,18 @@ fun SettingsScreen(isTv: Boolean = false) {
                     if (!profileProtection.pinConfigured || profileProtection.enabled) {
                         OutlinedTextField(
                             value = parentalPinInput,
+                            readOnly = parentalPinFieldActivation.readOnly,
                             onValueChange = { input -> parentalPinInput = input.filter(Char::isDigit).take(12); parentalPinError = null },
                             label = { Text(if (profileProtection.pinConfigured) "Mevcut PIN" else "Yeni PIN (4–12 hane)") },
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             singleLine = true,
-                            modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv),
+                            modifier = Modifier.fillMaxWidth().then(parentalPinFieldActivation.modifier).tvTextFieldFocusExit(isTv),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = AtlasColors.Accent,
                                 unfocusedBorderColor = AtlasColors.CardBorder,
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
+                                focusedTextColor = AtlasColors.TextPrimary,
+                                unfocusedTextColor = AtlasColors.TextPrimary
                             )
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -409,7 +458,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text("Yetişkin içeriklerine izin ver", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            Text("Yetişkin içeriklerine izin ver", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                             Text("Etkinleştirmek veya kapatmak için profil PIN'i gerekir.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
                         }
                         Switch(
@@ -430,9 +479,9 @@ fun SettingsScreen(isTv: Boolean = false) {
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("İzin verilen yaş derecelendirmesi", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text("İzin verilen yaş derecelendirmesi", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                     Text("TMDB ABD yaş sınıflandırması; derecelendirme bulunmayan başlıklar için ayrı politika uygulanır.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(7, 10, 13, 16, 18).forEach { age ->
                             TvChip(
                                 label = "$age+",
@@ -456,7 +505,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text("Derecelendirilmemiş içeriklere izin ver", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            Text("Derecelendirilmemiş içeriklere izin ver", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 13.sp)
                             Text("Kapalı olduğunda yaş derecelendirmesi bulunmayan başlıklar engellenir.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
                         }
                         Switch(
@@ -483,17 +532,19 @@ fun SettingsScreen(isTv: Boolean = false) {
                         ) {
                             OutlinedTextField(
                                 value = newProfileInput,
+                                readOnly = profileNameFieldActivation.readOnly,
                                 onValueChange = { newProfileInput = it },
                                 label = { Text("Yeni Profil Adı") },
                                 singleLine = true,
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = AtlasColors.Accent,
                                     unfocusedBorderColor = AtlasColors.CardBorder,
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White
+                                    focusedTextColor = AtlasColors.TextPrimary,
+                                    unfocusedTextColor = AtlasColors.TextPrimary
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .then(profileNameFieldActivation.modifier)
                                     .onPreviewKeyEvent { ev ->
                                         if (isTv && ev.type == KeyEventType.KeyDown) {
                                             when (ev.key) {
@@ -546,18 +597,18 @@ fun SettingsScreen(isTv: Boolean = false) {
 
         if (settingsCategory == "playback") {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = AtlasShapes.Card,
                 color = AtlasColors.Surface,
                 border = BorderStroke(1.dp, AtlasColors.CardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Text("Sonraki bölümü otomatik oynat", color = Color.White, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                        Text("Sonraki bölümü otomatik oynat", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
                         Text("Bölüm bittiğinde geri sayım gösterip sıradaki bölümü başlatır.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
                     }
                     Switch(
@@ -568,16 +619,16 @@ fun SettingsScreen(isTv: Boolean = false) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = AtlasShapes.Card,
                 color = AtlasColors.Surface,
                 border = BorderStroke(1.dp, AtlasColors.CardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Altyazı Görünümü", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text("Altyazı Görünümü", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text("Metin boyutu: ${(playbackPreferences.captionScale * 100).toInt()}%", color = AtlasColors.TextSecondary, fontSize = 12.sp)
                     Slider(
                         value = playbackPreferences.captionScale,
@@ -618,16 +669,16 @@ fun SettingsScreen(isTv: Boolean = false) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = AtlasShapes.Card,
                 color = AtlasColors.Surface,
                 border = BorderStroke(1.dp, AtlasColors.CardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Ana Sayfa Bölümleri", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text("Ana Sayfa Bölümleri", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Text("Bölümleri gizleyin veya oklarla sıralarını değiştirin.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
                     val labels = mapOf(
                         "library" to "Kitaplığım",
@@ -646,7 +697,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                                 onCheckedChange = { toggleHomeSection(sectionId, it) },
                                 colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
                             )
-                            Text(labels[sectionId].orEmpty(), color = Color.White, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                            Text(labels[sectionId].orEmpty(), color = AtlasColors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 13.sp)
                             if (visible) {
                                 val idx = homeSectionOrder.indexOf(sectionId)
                                 if (idx > 0) TvIconButton(Icons.Default.ArrowUpward, "Yukarı taşı", { moveHomeSection(sectionId, -1) }, size = 34.dp, iconSize = 16.dp)
@@ -657,20 +708,20 @@ fun SettingsScreen(isTv: Boolean = false) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
         }
 
         if (settingsCategory == "data") {
             if (epgReminders.isNotEmpty()) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = AtlasShapes.Card,
                     color = AtlasColors.Surface,
                     border = BorderStroke(1.dp, AtlasColors.CardBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Text("Program Hatırlatmaları", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text("Program Hatırlatmaları", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         epgReminders.forEach { reminder ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -679,7 +730,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                             ) {
                                 val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(reminder.startUnix * 1000L))
                                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                    Text(reminder.programmeTitle, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                                    Text(reminder.programmeTitle, color = AtlasColors.TextPrimary, fontSize = 13.sp, maxLines = 1)
                                     Text("${reminder.channelName} • $time", color = AtlasColors.TextSecondary, fontSize = 11.sp)
                                 }
                                 TvPillButton(
@@ -692,17 +743,17 @@ fun SettingsScreen(isTv: Boolean = false) {
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(16.dp))
             }
 
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = AtlasShapes.Card,
                 color = AtlasColors.Surface,
                 border = BorderStroke(1.dp, AtlasColors.CardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Profilleri Yedekle", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Text("Profilleri Yedekle", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         "Yedeği başka cihazda birleştirerek izleme verilerini taşıyın. Favoriler ve geçmiş birleştirilir, izleme konumunda en ileri ilerleme korunur; içe aktarılan oynatma tercihleri uygulanır. İndirmeler ve LAN parolası yedeğe eklenmez.",
@@ -739,25 +790,25 @@ fun SettingsScreen(isTv: Boolean = false) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
         }
 
         if (settingsCategory == "server") {
             // Option 1: On-Device Server
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = AtlasShapes.Card,
                 color = if (onDeviceFocused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
                 border = when {
-                    onDeviceFocused -> BorderStroke(2.5.dp, Color.White)
+                    onDeviceFocused -> BorderStroke(2.5.dp, AtlasColors.Accent)
                     settings.serverMode == ServerMode.ON_DEVICE -> BorderStroke(2.dp, AtlasColors.Accent)
                     else -> BorderStroke(1.dp, AtlasColors.CardBorder)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(AtlasShapes.Card)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(18.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -769,7 +820,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                                     runCatching { lanSharingFocusRequester.requestFocus() }.isSuccess
                                 } else false
                             }
-                            .clickable(role = Role.RadioButton) {
+                            .tvClickable(role = Role.RadioButton) {
                                 scope.launch {
                                     app.settings.updateServerMode(ServerMode.ON_DEVICE)
                                     restartLocalServer(settings.bindLan, settings.localPort)
@@ -785,7 +836,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                         Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = AtlasColors.Sky)
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Cihaz Üzerinde Çalıştır (On-Device)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Cihaz Üzerinde Çalıştır (On-Device)", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Text("Gömülü Anthology motoru bu cihazda çalışır. Harici PC gerekmez.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
                         }
                     }
@@ -798,7 +849,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Yerel Ağda Paylaş (LAN 0.0.0.0)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text("Yerel Ağda Paylaş (LAN 0.0.0.0)", color = AtlasColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                 Text("Diğer cihazların (Kodi / TV) bu telefona bağlanmasına izin ver", color = AtlasColors.TextSecondary, fontSize = 11.sp)
                             }
                             Switch(
@@ -819,23 +870,25 @@ fun SettingsScreen(isTv: Boolean = false) {
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text("LAN Erişim Bilgileri", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("LAN Erişim Bilgileri", color = AtlasColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                         OutlinedTextField(
                             value = lanUsernameInput,
+                            readOnly = lanUsernameFieldActivation.readOnly,
                             onValueChange = { lanUsernameInput = it.take(64) },
                             label = { Text("Kullanıcı adı") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
-                            modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv)
+                            modifier = Modifier.fillMaxWidth().then(lanUsernameFieldActivation.modifier).tvTextFieldFocusExit(isTv)
                         )
                         OutlinedTextField(
                             value = lanPasswordInput,
+                            readOnly = lanPasswordFieldActivation.readOnly,
                             onValueChange = { lanPasswordInput = it.take(128) },
                             label = { Text("Parola (en az 8 karakter)") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                            modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv)
+                            modifier = Modifier.fillMaxWidth().then(lanPasswordFieldActivation.modifier).tvTextFieldFocusExit(isTv)
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         TvPillButton(
@@ -899,22 +952,22 @@ fun SettingsScreen(isTv: Boolean = false) {
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             // Option 2: External Server
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = AtlasShapes.Card,
                 color = if (externalFocused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
                 border = when {
-                    externalFocused -> BorderStroke(2.5.dp, Color.White)
+                    externalFocused -> BorderStroke(2.5.dp, AtlasColors.Accent)
                     settings.serverMode == ServerMode.EXTERNAL -> BorderStroke(2.dp, AtlasColors.Accent)
                     else -> BorderStroke(1.dp, AtlasColors.CardBorder)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(AtlasShapes.Card)
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(18.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -924,7 +977,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                                     runCatching { externalAddressFocusRequester.requestFocus() }.isSuccess
                                 } else false
                             }
-                            .clickable(role = Role.RadioButton, onClick = { selectExternalServerMode() }),
+                            .tvClickable(role = Role.RadioButton, onClick = { selectExternalServerMode() }),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(
@@ -935,7 +988,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                         Icon(Icons.Default.Cloud, contentDescription = null, tint = AtlasColors.AccentGold)
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Harici Sunucuya Bağlan", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Harici Sunucuya Bağlan", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                             Text("Debian ev sunucusu veya Tailscale üzerinden uzak Anthology sunucusu.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
                         }
                     }
@@ -943,6 +996,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                     Spacer(modifier = Modifier.height(10.dp))
                     OutlinedTextField(
                         value = externalInput,
+                        readOnly = externalAddressFieldActivation.readOnly,
                         onValueChange = { externalInput = it },
                         label = { Text("Sunucu Adresi") },
                         placeholder = { Text("http://debian:8085") },
@@ -955,12 +1009,13 @@ fun SettingsScreen(isTv: Boolean = false) {
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = AtlasColors.Accent,
                             unfocusedBorderColor = AtlasColors.CardBorder,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
+                            focusedTextColor = AtlasColors.TextPrimary,
+                            unfocusedTextColor = AtlasColors.TextPrimary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(externalAddressFocusRequester)
+                            .then(externalAddressFieldActivation.modifier)
                             .tvTextFieldFocusExit(isTv)
                             .onPreviewKeyEvent { ev ->
                                 if (isTv && ev.type == KeyEventType.KeyDown) {
@@ -983,32 +1038,34 @@ fun SettingsScreen(isTv: Boolean = false) {
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = externalUsernameInput,
+                        readOnly = externalUsernameFieldActivation.readOnly,
                         onValueChange = { externalUsernameInput = it.take(128) },
                         label = { Text("Kullanıcı Adı (isteğe bağlı)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                        modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv),
+                        modifier = Modifier.fillMaxWidth().then(externalUsernameFieldActivation.modifier).tvTextFieldFocusExit(isTv),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = AtlasColors.Accent,
                             unfocusedBorderColor = AtlasColors.CardBorder,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
+                            focusedTextColor = AtlasColors.TextPrimary,
+                            unfocusedTextColor = AtlasColors.TextPrimary
                         )
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = externalPasswordInput,
+                        readOnly = externalPasswordFieldActivation.readOnly,
                         onValueChange = { externalPasswordInput = it.take(256) },
                         label = { Text("Parola (isteğe bağlı)") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                        modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv),
+                        modifier = Modifier.fillMaxWidth().then(externalPasswordFieldActivation.modifier).tvTextFieldFocusExit(isTv),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = AtlasColors.Accent,
                             unfocusedBorderColor = AtlasColors.CardBorder,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
+                            focusedTextColor = AtlasColors.TextPrimary,
+                            unfocusedTextColor = AtlasColors.TextPrimary
                         )
                     )
                     Text(
@@ -1076,7 +1133,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1130,7 +1187,7 @@ fun SettingsScreen(isTv: Boolean = false) {
             }
 
             if (testResult != null) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = testResult.orEmpty(),
                     color = if (healthInfo != null && testResult?.startsWith("Bağlantı Başarılı") == true) AtlasColors.Success else AtlasColors.Sky,
@@ -1141,7 +1198,7 @@ fun SettingsScreen(isTv: Boolean = false) {
         }
 
         if (settingsCategory == "data") {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1233,12 +1290,13 @@ fun SettingsScreen(isTv: Boolean = false) {
                     Spacer(modifier = Modifier.height(10.dp))
                     OutlinedTextField(
                         value = switchPinInput,
+                        readOnly = switchPinFieldActivation.readOnly,
                         onValueChange = { switchPinInput = it.filter(Char::isDigit).take(12) },
                         label = { Text("PIN") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true,
-                        modifier = Modifier.tvTextFieldFocusExit(isTv)
+                        modifier = Modifier.then(switchPinFieldActivation.modifier).tvTextFieldFocusExit(isTv)
                     )
                 }
             },

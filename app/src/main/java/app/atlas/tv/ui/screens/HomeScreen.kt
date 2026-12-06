@@ -65,6 +65,7 @@ import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvDialogOptionRow
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.rememberTvTextFieldActivation
 import app.atlas.tv.ui.components.tvTextFieldFocusExit
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.delay
@@ -124,6 +125,8 @@ fun HomeScreen(
     var profileSwitchError by remember { mutableStateOf<String?>(null) }
     var newProfileName by remember { mutableStateOf("") }
     val heroPlayFocus = remember { FocusRequester() }
+    val profileNameActivation = rememberTvTextFieldActivation(isTv)
+    val profilePinActivation = rememberTvTextFieldActivation(isTv)
 
     suspend fun loadData(withStartupRetry: Boolean) {
         loading = true
@@ -183,7 +186,7 @@ fun HomeScreen(
                     )
                     Text(
                         text = "ATLAS",
-                        color = Color.White,
+                        color = AtlasColors.TextPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Black,
                         letterSpacing = 2.sp
@@ -441,7 +444,7 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { showProfileDialog = false },
             containerColor = AtlasColors.Surface,
-            title = { Text("Profil Seç", color = Color.White) },
+            title = { Text("Profil Seç", color = AtlasColors.TextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     profiles.forEach { prof ->
@@ -466,16 +469,17 @@ fun HomeScreen(
                         Spacer(modifier = Modifier.height(4.dp))
                         OutlinedTextField(
                             value = newProfileName,
+                            readOnly = profileNameActivation.readOnly,
                             onValueChange = { newProfileName = it },
                             label = { Text("Yeni Profil Adı") },
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = AtlasColors.Accent,
                                 unfocusedBorderColor = AtlasColors.CardBorder,
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
+                                focusedTextColor = AtlasColors.TextPrimary,
+                                unfocusedTextColor = AtlasColors.TextPrimary
                             ),
-                            modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv)
+                            modifier = Modifier.fillMaxWidth().then(profileNameActivation.modifier).tvTextFieldFocusExit(isTv)
                         )
                         TvPillButton(
                             text = "Profil Oluştur",
@@ -505,7 +509,7 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { profileSwitchTarget = null },
             containerColor = AtlasColors.Surface,
-            title = { Text("PIN ile profil değiştir", color = Color.White) },
+            title = { Text("PIN ile profil değiştir", color = AtlasColors.TextPrimary) },
             text = {
                 Column {
                     Text("${target.name} profiline geçmek için geçerli profil PIN'ini girin.", color = AtlasColors.TextSecondary)
@@ -513,12 +517,13 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = profileSwitchPin,
+                        readOnly = profilePinActivation.readOnly,
                         onValueChange = { profileSwitchPin = it.filter(Char::isDigit).take(12) },
                         label = { Text("PIN") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true,
-                        modifier = Modifier.tvTextFieldFocusExit(isTv)
+                        modifier = Modifier.then(profilePinActivation.modifier).tvTextFieldFocusExit(isTv)
                     )
                 }
             },

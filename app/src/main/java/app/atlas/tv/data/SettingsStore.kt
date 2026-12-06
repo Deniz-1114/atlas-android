@@ -41,7 +41,9 @@ data class AtlasSettings(
     val lanUsername: String = "",
     val lanPassword: String = "",
     val externalUsername: String = "",
-    val externalPassword: String = ""
+    val externalPassword: String = "",
+    val themeMode: String = "dark",
+    val colorPalette: String = "coral"
 ) {
     val activeBaseUrl: String
         get() = when (serverMode) {
@@ -67,6 +69,8 @@ class SettingsStore(private val context: Context) {
         private val KEY_LAN_PASSWORD = stringPreferencesKey("lan_password")
         private val KEY_EXTERNAL_USERNAME = stringPreferencesKey("external_username")
         private val KEY_EXTERNAL_PASSWORD = stringPreferencesKey("external_password")
+        private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        private val KEY_COLOR_PALETTE = stringPreferencesKey("color_palette")
 
         private val KEY_PROFILES = stringPreferencesKey("user_profiles_json")
         private val KEY_ACTIVE_PROFILE = stringPreferencesKey("active_profile_id")
@@ -116,7 +120,9 @@ class SettingsStore(private val context: Context) {
             lanUsername = prefs[KEY_LAN_USERNAME].orEmpty(),
             lanPassword = prefs[KEY_LAN_PASSWORD].orEmpty(),
             externalUsername = prefs[KEY_EXTERNAL_USERNAME].orEmpty(),
-            externalPassword = prefs[KEY_EXTERNAL_PASSWORD].orEmpty()
+            externalPassword = prefs[KEY_EXTERNAL_PASSWORD].orEmpty(),
+            themeMode = prefs[KEY_THEME_MODE]?.takeIf { it in setOf("dark", "light") } ?: "dark",
+            colorPalette = prefs[KEY_COLOR_PALETTE]?.takeIf { it in setOf("coral", "ocean", "forest", "violet") } ?: "coral"
         )
     }
 
@@ -351,6 +357,14 @@ class SettingsStore(private val context: Context) {
             prefs[KEY_EXTERNAL_USERNAME] = username.trim()
             prefs[KEY_EXTERNAL_PASSWORD] = password
         }
+    }
+
+    suspend fun updateThemeMode(mode: String) {
+        context.dataStore.edit { it[KEY_THEME_MODE] = mode.takeIf { it in setOf("dark", "light") } ?: "dark" }
+    }
+
+    suspend fun updateColorPalette(palette: String) {
+        context.dataStore.edit { it[KEY_COLOR_PALETTE] = palette.takeIf { it in setOf("coral", "ocean", "forest", "violet") } ?: "coral" }
     }
 
     suspend fun updateBindLan(bindLan: Boolean) {

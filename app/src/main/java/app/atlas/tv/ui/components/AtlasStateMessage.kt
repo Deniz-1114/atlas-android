@@ -40,7 +40,7 @@ fun AtlasStateMessage(
         ) {
             Text(
                 title,
-                color = if (isError) AtlasColors.Error else Color.White,
+                color = if (isError) AtlasColors.Error else AtlasColors.TextPrimary,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center

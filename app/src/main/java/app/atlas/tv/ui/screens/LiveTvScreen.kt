@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,8 +99,10 @@ import app.atlas.tv.ui.components.AtlasStateMessage
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.rememberTvTextFieldActivation
 import app.atlas.tv.ui.components.tvTextFieldFocusExit
 import app.atlas.tv.ui.theme.AtlasColors
+import app.atlas.tv.ui.theme.AtlasShapes
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import kotlinx.coroutines.async
@@ -136,6 +140,8 @@ fun LiveTvScreen(
     val searchFieldFocus = remember { FocusRequester() }
     val firstGroupFocus = remember { FocusRequester() }
     val firstChannelFocus = remember { FocusRequester() }
+    val channelSearchActivation = rememberTvTextFieldActivation(isTv)
+    val guideSearchActivation = rememberTvTextFieldActivation(isTv)
 
     LaunchedEffect(showTvSearch) {
         if (isTv && showTvSearch) {
@@ -230,7 +236,7 @@ fun LiveTvScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.LiveTv, contentDescription = null, tint = AtlasColors.Accent)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Canlı TV", color = Color.White, fontSize = if (isTv) 24.sp else 22.sp, fontWeight = FontWeight.Bold)
+                Text("Canlı TV", color = AtlasColors.TextPrimary, fontSize = if (isTv) 24.sp else 22.sp, fontWeight = FontWeight.Bold)
                 if (channels.isNotEmpty()) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("(${filtered.size})", color = AtlasColors.TextSecondary, fontSize = 14.sp)
@@ -283,6 +289,7 @@ fun LiveTvScreen(
             ) {
                 OutlinedTextField(
                     value = query,
+                    readOnly = channelSearchActivation.readOnly,
                     onValueChange = { query = it },
                     placeholder = { Text("Kanal ara...", color = AtlasColors.TextSecondary) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = AtlasColors.TextSecondary) },
@@ -303,14 +310,15 @@ fun LiveTvScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = AtlasColors.Accent,
                         unfocusedBorderColor = AtlasColors.CardBorder,
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
+                        focusedTextColor = AtlasColors.TextPrimary,
+                        unfocusedTextColor = AtlasColors.TextPrimary,
                         focusedContainerColor = AtlasColors.Surface,
                         unfocusedContainerColor = AtlasColors.Surface
                     ),
                     modifier = Modifier
                         .weight(1f)
                         .focusRequester(searchFieldFocus)
+                        .then(channelSearchActivation.modifier)
                         .onFocusChanged { searchFocused = it.isFocused }
                         .onPreviewKeyEvent { ev ->
                             if (isTv && ev.type == KeyEventType.KeyDown) {
@@ -479,7 +487,7 @@ fun LiveTvScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Program Rehberi", color = Color.White, fontSize = if (isTv) 22.sp else 19.sp, fontWeight = FontWeight.Bold)
+                            Text("Program Rehberi", color = AtlasColors.TextPrimary, fontSize = if (isTv) 22.sp else 19.sp, fontWeight = FontWeight.Bold)
                             Text("6 saatlik zaman çizelgesi • programa dokunarak hatırlatıcı kurun", color = AtlasColors.TextSecondary, fontSize = 12.sp)
                         }
                         TvPillButton(text = "Yenile", icon = Icons.Default.Refresh, onClick = { loadGuide() })
@@ -493,16 +501,17 @@ fun LiveTvScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     OutlinedTextField(
                         value = guideQuery,
+                        readOnly = guideSearchActivation.readOnly,
                         onValueChange = { guideQuery = it.take(80) },
-                        modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv),
+                        modifier = Modifier.fillMaxWidth().then(guideSearchActivation.modifier).tvTextFieldFocusExit(isTv),
                         singleLine = true,
                         label = { Text("Program, kanal veya kategori ara") },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Program rehberinde ara") },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = AtlasColors.Accent,
                             unfocusedBorderColor = AtlasColors.CardBorder,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
+                            focusedTextColor = AtlasColors.TextPrimary,
+                            unfocusedTextColor = AtlasColors.TextPrimary,
                             focusedLabelColor = AtlasColors.Accent,
                             unfocusedLabelColor = AtlasColors.TextSecondary
                         )
@@ -566,7 +575,7 @@ fun LiveTvScreen(
                                                     }
                                                 }
                                             ) {
-                                                Text(schedule.channelName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                Text(schedule.channelName, color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                 if (schedule.group.isNotBlank()) Text(schedule.group, color = AtlasColors.TextSecondary, fontSize = 10.sp, maxLines = 1)
                                             }
                                             Box(modifier = Modifier.weight(1f).horizontalScroll(timelineScrollState).height(78.dp)) {
@@ -619,7 +628,7 @@ fun LiveTvScreen(
                                                             ) {
                                                                 Column(modifier = Modifier.padding(6.dp)) {
                                                                     Text("$startTime–$endTime", color = AtlasColors.Sky, fontSize = 9.sp, maxLines = 1)
-                                                                    Text(programme.title, color = Color.White, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                                    Text(programme.title, color = AtlasColors.TextPrimary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                                                     Text(if (isReminderSet) "● Hatırlatılıyor" else "Hatırlatmak için seç", color = AtlasColors.TextSecondary, fontSize = 9.sp, maxLines = 1)
                                                                 }
                                                             }
@@ -668,7 +677,7 @@ private fun LiveChannelCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = AtlasShapes.Card,
         color = if (focused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
         border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
         modifier = modifier
@@ -679,6 +688,8 @@ private fun LiveChannelCard(
             }
             .onFocusChanged { focused = it.isFocused }
             .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = if (isTv) null else LocalIndication.current,
                 onClick = onClick,
                 onLongClick = onToggleFavorite
             )
@@ -693,7 +704,7 @@ private fun LiveChannelCard(
                     modifier = Modifier
                         .size(if (isTv) 54.dp else 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.08f)),
+                        .background(AtlasColors.TextPrimary.copy(alpha = 0.08f)),
                     contentAlignment = Alignment.Center
                 ) {
                     AsyncImage(
@@ -709,7 +720,7 @@ private fun LiveChannelCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = channel.name,
-                        color = Color.White,
+                        color = AtlasColors.TextPrimary,
                         fontSize = if (isTv) 16.sp else 15.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
