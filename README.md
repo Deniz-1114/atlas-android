@@ -6,7 +6,7 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
 
 ---
 
-## Features (`v1.2.2`)
+## Features (`v1.2.3`)
 
 - **Soft Sunrise Design & Universal Phone / Google TV UI**
   - Midnight-navy & Soft Sunrise palette with touch-optimized bottom navigation on Android phones/tablets and a D-pad-friendly side navigation rail with focus highlights on **Chromecast with Google TV** / Android TV.
@@ -43,7 +43,7 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
 
 ### 1. Download the APK
 Go to the **[Releases](../../releases)** page and download:
-- **`Atlas-v1.2.2-universal-release.apk`** (supports both 64-bit phones `arm64-v8a` and 32-bit streaming sticks `armeabi-v7a` like Chromecast with Google TV).
+- **`Atlas-v1.2.3-universal-release.apk`** (supports both 64-bit phones `arm64-v8a` and 32-bit streaming sticks `armeabi-v7a` like Chromecast with Google TV).
 
 ### 2. Install on Android Phone / Tablet
 1. Open the downloaded `.apk` file from your browser or **Files** app.
@@ -54,7 +54,7 @@ Go to the **[Releases](../../releases)** page and download:
 2. Install a file transfer / downloader app (such as **Downloader** or **Send Files to TV**) from Google Play, or use ADB from a computer:
    ```bash
    adb connect <TV_IP>:5555
-   adb install -r Atlas-v1.2.2-universal-release.apk
+   adb install -r Atlas-v1.2.3-universal-release.apk
    ```
 3. Launch **Atlas** from your TV Apps row.
 
@@ -91,7 +91,7 @@ Go to the **[Releases](../../releases)** page and download:
 This repository includes a GitHub Actions workflow (`.github/workflows/build-apk.yml`) that compiles the Go `gomobile` core (`anthologycore.aar`) and builds universal Debug & Release APKs automatically.
 
 - **Push to `main`**: Builds APKs and uploads them as GitHub Actions artifacts (`atlas-android-apks`).
-- **Push a version tag** (e.g. `git tag v1.2.2 && git push origin v1.2.2`): Builds APKs and automatically publishes them to **GitHub Releases**.
+- **Push a version tag** (e.g. `git tag v1.2.3 && git push origin v1.2.3`): Builds APKs and automatically publishes them to **GitHub Releases**.
 
 ### Local Build Requirements
 - JDK 17
