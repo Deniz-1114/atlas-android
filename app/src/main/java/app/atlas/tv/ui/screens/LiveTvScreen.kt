@@ -1,13 +1,5 @@
 package app.atlas.tv.ui.screens
 
-import android.net.Uri
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.WebChromeClient
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
-import org.json.JSONTokener
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -63,7 +55,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -95,7 +86,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.atlas.tv.AtlasApp
@@ -121,63 +111,6 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
-private data class OfficialLivePage(val name: String, val url: String)
-
-private val OFFICIAL_LIVE_PAGES = listOf(
-    OfficialLivePage("Kanal D", "https://www.kanald.com.tr/canli-yayin"),
-    OfficialLivePage("ATV", "https://www.atv.com.tr/canli-yayin"),
-    OfficialLivePage("TV8", "https://www.tv8.com.tr/canli-yayin"),
-    OfficialLivePage("Show TV", "https://www.showtv.com.tr/canli-yayin"),
-    OfficialLivePage("Star TV", "https://www.startv.com.tr/canli-yayin"),
-    OfficialLivePage("NOW", "https://www.nowtv.com.tr/canli-yayin"),
-    OfficialLivePage("TRT 1", "https://www.tabii.com/tr/watch/live/trt1"),
-    OfficialLivePage("Kanal 7", "https://www.kanal7.com/canli-izle"),
-    OfficialLivePage("CNN Türk", "https://www.cnnturk.com/canli-yayin"),
-    OfficialLivePage("TRT Haber", "https://www.trthaber.com/canli-yayin-izle.html"),
-    OfficialLivePage("Halk TV", "https://halktv.com.tr/canli-yayin"),
-    OfficialLivePage("Beyaz TV", "https://www.beyaztv.com.tr/canli-yayin")
-)
-
-private class LivePlayerChromeClient(
-    private val container: FrameLayout,
-    private val webView: WebView,
-    private val onFullscreenChanged: (Boolean) -> Unit
-) : WebChromeClient() {
-    private var customView: View? = null
-    private var customViewCallback: CustomViewCallback? = null
-    var isFullscreen: Boolean = false
-        private set
-
-    override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-        if (customView != null) {
-            callback.onCustomViewHidden()
-            return
-        }
-        customView = view
-        customViewCallback = callback
-        webView.visibility = View.GONE
-        container.addView(
-            view,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
-        isFullscreen = true
-        onFullscreenChanged(true)
-    }
-
-    override fun onHideCustomView() {
-        val view = customView ?: return
-        container.removeView(view)
-        customView = null
-        webView.visibility = View.VISIBLE
-        customViewCallback?.onCustomViewHidden()
-        customViewCallback = null
-        isFullscreen = false
-        onFullscreenChanged(false)
-    }
-
-    fun exitFullscreen() = onHideCustomView()
-}
-
 @Composable
 fun LiveTvScreen(
     isTv: Boolean,
@@ -197,7 +130,6 @@ fun LiveTvScreen(
     var showTvSearch by remember { mutableStateOf(false) }
     var searchFocused by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
-    var selectedOfficialPage by remember { mutableStateOf<OfficialLivePage?>(null) }
     var guideLoading by remember { mutableStateOf(false) }
     var guideSchedules by remember { mutableStateOf<List<EPGChannelSchedule>>(emptyList()) }
     var guideQuery by remember { mutableStateOf("") }
@@ -445,29 +377,6 @@ fun LiveTvScreen(
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(
-            "Resmi Canlı Yayınlar · Uygulama içinde",
-            color = AtlasColors.TextSecondary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(end = 8.dp)
-        ) {
-            items(OFFICIAL_LIVE_PAGES, key = OfficialLivePage::name) { page ->
-                TvChip(
-                    label = page.name,
-                    selected = false,
-                    icon = Icons.Default.PlayArrow,
-                    onClick = { selectedOfficialPage = page }
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(14.dp))
 
         if (loading && channels.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -736,122 +645,6 @@ fun LiveTvScreen(
         }
     }
 
-    selectedOfficialPage?.let { page ->
-        var pageWebView by remember(page.url) { mutableStateOf<WebView?>(null) }
-        var playerChrome by remember(page.url) { mutableStateOf<LivePlayerChromeClient?>(null) }
-        var isVideoFullscreen by remember(page.url) { mutableStateOf(false) }
-        BackHandler {
-            when {
-                isVideoFullscreen -> playerChrome?.exitFullscreen()
-                pageWebView?.canGoBack() == true -> pageWebView?.goBack()
-                else -> selectedOfficialPage = null
-            }
-        }
-        Dialog(
-            onDismissRequest = { selectedOfficialPage = null },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { viewContext ->
-                    val container = FrameLayout(viewContext).apply {
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        isFocusableInTouchMode = true
-                    }
-                    val webView = WebView(viewContext).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.loadWithOverviewMode = true
-                        settings.useWideViewPort = true
-                    }
-                    container.addView(
-                        webView,
-                        FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    )
-
-                    val chrome = LivePlayerChromeClient(container, webView) { isFullscreen ->
-                        isVideoFullscreen = isFullscreen
-                    }
-                    playerChrome = chrome
-                    pageWebView = webView
-                    webView.webChromeClient = chrome
-                    webView.webViewClient = object : WebViewClient() {
-                        private var playerLookupStarted = false
-                        private var playerFrameLoaded = false
-
-                        override fun onPageFinished(view: WebView, url: String?) {
-                            super.onPageFinished(view, url)
-                            if (playerLookupStarted || playerFrameLoaded) return
-                            playerLookupStarted = true
-                            probeForPlayerFrame(view, retriesRemaining = 5)
-                        }
-
-                        private fun probeForPlayerFrame(view: WebView, retriesRemaining: Int) {
-                            val script = """
-                                (function() {
-                                  const blocked = /(doubleclick|googlesyndication|adservice|analytics|tracking|\/ads?\/)/i;
-                                  const frames = Array.from(document.querySelectorAll('iframe[src]'))
-                                    .map(frame => ({
-                                      src: frame.src,
-                                      rect: frame.getBoundingClientRect()
-                                    }))
-                                    .filter(frame => frame.src.startsWith('https://') &&
-                                      !blocked.test(frame.src) && frame.rect.width >= 280 && frame.rect.height >= 150)
-                                    .sort((a, b) => (b.rect.width * b.rect.height) - (a.rect.width * a.rect.height));
-                                  return frames.length ? encodeURIComponent(frames[0].src) : '';
-                                })();
-                            """.trimIndent()
-                            view.evaluateJavascript(script) { result ->
-                                val encodedUrl = runCatching {
-                                    JSONTokener(result ?: "\"\"").nextValue() as? String
-                                }.getOrNull().orEmpty()
-                                val frameUrl = Uri.decode(encodedUrl)
-                                val uri = runCatching { Uri.parse(frameUrl) }.getOrNull()
-                                if (uri?.scheme == "https" && !uri.host.isNullOrBlank()) {
-                                    playerFrameLoaded = true
-                                    val safeFrameUrl = uri.toString()
-                                        .replace("&", "&amp;")
-                                        .replace("\"", "&quot;")
-                                        .replace("<", "&lt;")
-                                    val playerOnlyDocument = """
-                                        <!doctype html>
-                                        <html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-                                        <body style="margin:0;background:#000;overflow:hidden">
-                                          <iframe src="$safeFrameUrl" title="${page.name} live player"
-                                            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-                                            allowfullscreen
-                                            style="position:fixed;inset:0;width:100vw;height:100vh;border:0"></iframe>
-                                        </body></html>
-                                    """.trimIndent()
-                                    view.loadDataWithBaseURL(page.url, playerOnlyDocument, "text/html", "UTF-8", null)
-                                } else if (retriesRemaining > 0) {
-                                    view.postDelayed({ probeForPlayerFrame(view, retriesRemaining - 1) }, 900L)
-                                }
-                            }
-                        }
-                    }
-                    webView.loadUrl(page.url)
-                    container
-                },
-                update = { }
-            )
-        }
-        DisposableEffect(page.url) {
-            onDispose {
-                playerChrome?.exitFullscreen()
-                pageWebView?.apply {
-                    (parent as? ViewGroup)?.removeView(this)
-                    stopLoading()
-                    loadUrl("about:blank")
-                    removeAllViews()
-                    destroy()
-                }
-                pageWebView = null
-                playerChrome = null
-            }
-        }
-    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
