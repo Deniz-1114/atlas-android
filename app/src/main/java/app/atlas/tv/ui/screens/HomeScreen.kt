@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -54,7 +53,6 @@ import app.atlas.tv.data.ProfileProtection
 import app.atlas.tv.data.AtlasSettings
 import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.data.PlaybackArgs
-import app.atlas.tv.data.ServerMode
 import app.atlas.tv.data.TMDBHomeResponse
 import app.atlas.tv.data.UserProfile
 import app.atlas.tv.ui.components.AtlasStateMessage
@@ -154,7 +152,7 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(settings.serverMode, settings.externalUrl, settings.localPort) {
+    LaunchedEffect(settings.externalUrl) {
         loadData(withStartupRetry = true)
     }
 
@@ -192,10 +190,9 @@ fun HomeScreen(
                         letterSpacing = 2.sp
                     )
                 }
-                val modeLabel = if (settings.serverMode == ServerMode.ON_DEVICE) "Yerel" else "Harici"
                 TvPillButton(
-                    text = modeLabel,
-                    icon = if (settings.serverMode == ServerMode.ON_DEVICE) Icons.Default.PhoneAndroid else Icons.Default.Cloud,
+                    text = "Sunucu",
+                    icon = Icons.Default.Cloud,
                     primary = false,
                     onClick = onOpenSettings,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)

@@ -34,7 +34,7 @@ enum class ServerMode {
 }
 
 data class AtlasSettings(
-    val serverMode: ServerMode = ServerMode.ON_DEVICE,
+    val serverMode: ServerMode = ServerMode.EXTERNAL,
     val externalUrl: String = "http://debian:8085",
     val bindLan: Boolean = false,
     val localPort: Int = 8085,
@@ -42,14 +42,12 @@ data class AtlasSettings(
     val lanPassword: String = "",
     val externalUsername: String = "",
     val externalPassword: String = "",
+    val externalAdminToken: String = "",
     val themeMode: String = "dark",
     val colorPalette: String = "coral"
 ) {
     val activeBaseUrl: String
-        get() = when (serverMode) {
-            ServerMode.ON_DEVICE -> "http://127.0.0.1:$localPort"
-            ServerMode.EXTERNAL -> externalUrl.trim().trimEnd('/').ifEmpty { "http://debian:8085" }
-        }
+        get() = externalUrl.trim().trimEnd('/').ifEmpty { "http://debian:8085" }
 
     val hasValidLanCredentials: Boolean
         get() = isValidLanCredentials(lanUsername, lanPassword)
@@ -69,6 +67,7 @@ class SettingsStore(private val context: Context) {
         private val KEY_LAN_PASSWORD = stringPreferencesKey("lan_password")
         private val KEY_EXTERNAL_USERNAME = stringPreferencesKey("external_username")
         private val KEY_EXTERNAL_PASSWORD = stringPreferencesKey("external_password")
+        private val KEY_EXTERNAL_ADMIN_TOKEN = stringPreferencesKey("external_admin_token")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_COLOR_PALETTE = stringPreferencesKey("color_palette")
 
@@ -110,8 +109,8 @@ class SettingsStore(private val context: Context) {
     }
 
     val settingsFlow: Flow<AtlasSettings> = context.dataStore.data.map { prefs ->
-        val modeName = prefs[KEY_SERVER_MODE] ?: ServerMode.ON_DEVICE.name
-        val mode = runCatching { ServerMode.valueOf(modeName) }.getOrDefault(ServerMode.ON_DEVICE)
+        // The embedded engine has been removed; legacy ON_DEVICE settings now use the configured remote URL.
+        val mode = ServerMode.EXTERNAL
         AtlasSettings(
             serverMode = mode,
             externalUrl = prefs[KEY_EXTERNAL_URL] ?: "http://debian:8085",
@@ -121,6 +120,7 @@ class SettingsStore(private val context: Context) {
             lanPassword = prefs[KEY_LAN_PASSWORD].orEmpty(),
             externalUsername = prefs[KEY_EXTERNAL_USERNAME].orEmpty(),
             externalPassword = prefs[KEY_EXTERNAL_PASSWORD].orEmpty(),
+            externalAdminToken = prefs[KEY_EXTERNAL_ADMIN_TOKEN].orEmpty(),
             themeMode = prefs[KEY_THEME_MODE]?.takeIf { it in setOf("dark", "light") } ?: "dark",
             colorPalette = prefs[KEY_COLOR_PALETTE]?.takeIf { it in setOf("coral", "ocean", "forest", "violet") } ?: "coral"
         )
@@ -348,14 +348,15 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_EXTERNAL_URL] = normalized }
     }
 
-    suspend fun updateExternalCredentials(username: String, password: String) {
-        require(username.length <= 128 && password.length <= 256 &&
-            username.none { it.isISOControl() } && password.none { it.isISOControl() }) {
-            "Username and password contain unsupported characters or are too long."
+    suspend fun updateExternalCredentials(username: String, password: String, adminToken: String = "") {
+        require(username.length <= 128 && password.length <= 256 && adminToken.length <= 1024 &&
+            username.none { it.isISOControl() } && password.none { it.isISOControl() } && adminToken.none { it.isISOControl() }) {
+            "Credentials contain unsupported characters or are too long."
         }
         context.dataStore.edit { prefs ->
             prefs[KEY_EXTERNAL_USERNAME] = username.trim()
             prefs[KEY_EXTERNAL_PASSWORD] = password
+            prefs[KEY_EXTERNAL_ADMIN_TOKEN] = adminToken.trim()
         }
     }
 
