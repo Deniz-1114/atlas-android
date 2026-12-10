@@ -1,6 +1,6 @@
 # Atlas (`app.atlas.tv`)
 
-**Atlas** is an open-source, native Android & Android TV (**Chromecast with Google TV**) streaming application built with **Kotlin**, **Jetpack Compose**, and **Media3 ExoPlayer**, powered by an embedded/remote Go media engine (`anthology-dav`).
+**Atlas** is an open-source, native Android & Android TV (**Chromecast with Google TV**) streaming client built with **Kotlin**, **Jetpack Compose**, and **Media3 ExoPlayer**, connecting to a standalone Atlas Server (`atlas-server-android`).
 
 Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electronic Program Guide (EPG) — completely standalone on your device or connected to your home server.
 
@@ -14,9 +14,11 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
   - **Local User Profiles**: Create and switch profiles with separate *Continue Watching*, *Favorite Live Channels*, watchlists, history, collections, and playback preferences. Optional 4–12 digit PIN protection guards profile switching; protected profiles can select a maximum age rating and choose whether unrated titles are allowed. TMDB US certifications are checked on title detail pages; catalog entries without certification metadata cannot be guaranteed to be filtered. Profiles remain local: export a JSON backup on one device and use **Cihazlar Arası Birleştir** on another for a manual merge (favorites/history are unioned and the furthest resume position wins), not automatic cloud sync.
   - **Home Personalization**: Reorder or hide discovery carousels and browse by genre. Search can optionally verify that results have playable sources.
   - **Cleaner Navigation**: Settings are grouped into Profile, Playback, Data, and Server sections. Search and Library filters use compact horizontal rows; Library sorting is in a menu.
-- **Hybrid Server Architecture (Settings)**
-  - **On-Device Mode (Default):** Runs the Go media engine directly inside the app via a background Foreground Service (`127.0.0.1:8085`) — zero external server required.
-  - **LAN Sharing (`0.0.0.0:8085`):** Optionally expose your phone's embedded server on your local Wi-Fi. Set your own username and password in Settings before enabling LAN sharing; loopback access used by Atlas itself remains available without credentials. Basic Auth over HTTP is not encrypted, so use this only on a trusted network.
+- **Standalone Server Client (Settings)**
+  - Connect to the separate [Atlas Server for Android](https://github.com/Deniz-1114/atlas-server-android) over Wi-Fi, Ethernet, or Tailscale. Configure the server URL and optional Basic Auth credentials, test connectivity, or discover servers on the network.
+  - **Native Server Tools** expose the connected server APIs for health, live-stream checks/reload, EPG refresh/status, custom M3U URLs, radio station CRUD, managed media upload/delete, and server backup/restore. A separate embedded server console remains available for advanced controls not represented natively. Supports saved Basic Auth/admin-token credentials and TV remote navigation.
+  - The client no longer embeds or starts a local Go server. Existing installations migrate to their saved external server URL.
+  - Optional server **Admin API Token** is saved with the server connection, sent only to that server as `X-Atlas-Token`, and synchronized into the in-app server console so admin-only operations work there too. Basic Auth remains independently supported.
   - **Profile Data:** Per-profile VOD watchlist, viewing history, named VOD collections, playback preferences, and EPG reminders. Create collections in **Library** and add titles from their detail pages. Settings can export/import a JSON backup; LAN credentials, parental-control settings, offline-download records, and local subtitle document URIs are intentionally excluded. Restored profiles must reselect any local subtitle files and set PIN protection again if desired.
   - **External Server Mode:** Point Atlas to a dedicated home server (e.g. `http://debian:8085`, a LAN IP, or a Tailscale address) with automatic LAN/Tailscale server discovery and a built-in connection tester.
   - **Update Checker:** Check for the latest GitHub Release directly from **Settings**.
@@ -62,16 +64,13 @@ Go to the **[Releases](../../releases)** page and download:
 
 ## Quick Setup Guide
 
-### Using On-Device Mode (Recommended for Standalone Use)
-1. Open **Atlas** — **On-Device Mode** is enabled by default.
-2. Wait 1–2 seconds on first launch for the embedded engine to start and load TMDB carousels.
-3. Optional: In **Settings (Ayarlar)**, enter a LAN username and password (at least 8 characters), save them, then enable **Yerel Ağda Paylaş (LAN 0.0.0.0)**. Use those credentials in Kodi/VLC or other clients. Saving new credentials immediately applies them and disconnects clients using the previous credentials. Because LAN sharing uses HTTP Basic Auth without TLS, do not use it on untrusted Wi-Fi.
+### Connecting to Atlas Server
+1. Install and start [Atlas Server](https://github.com/Deniz-1114/atlas-server-android) on another device.
+2. Put both devices on the same Wi-Fi/Ethernet network or Tailscale.
+3. In **Atlas -> Ayarlar (Settings)**, discover the server or enter its URL (for example `http://192.168.1.100:8085`).
+4. If the server requires Basic Auth, enter its credentials, tap **Bağlantıyı Test Et**, then **Kaydet ve Kullan**.
 
-### Using an External Server (Home Server / NAS / Tailscale)
-1. Run `anthology-dav` on your server (port `8085`).
-2. In **Atlas -> Ayarlar (Settings)**, select **Harici Sunucuya Bağlan** (automatically scans LAN & Tailscale).
-3. Or enter your server URL (for example `http://debian:8085` or `http://192.168.1.100:8085`).
-4. Tap **Bağlantıyı Test Et** to verify provider & Live TV status, then tap **Kaydet ve Kullan**.
+Atlas is a client only; server lifecycle, LAN sharing, media management, playlists, radio, and server security are configured in Atlas Server.
 
 ---
 
@@ -88,22 +87,18 @@ Go to the **[Releases](../../releases)** page and download:
 
 ## Building from Source
 
-This repository includes a GitHub Actions workflow (`.github/workflows/build-apk.yml`) that compiles the Go `gomobile` core (`anthologycore.aar`) and builds universal Debug & Release APKs automatically.
+This repository includes a GitHub Actions workflow (`.github/workflows/build-apk.yml`) that builds universal Debug & Release client APKs automatically. No Go toolchain or embedded server artifact is needed for the Android client.
 
 - **Push to `main`**: Builds APKs and uploads them as GitHub Actions artifacts (`atlas-android-apks`).
 - **Push a version tag** (e.g. `git tag v1.2.3 && git push origin v1.2.3`): Builds APKs and automatically publishes them to **GitHub Releases**.
 
 ### Local Build Requirements
 - JDK 17
-- Go 1.26+ with `gomobile` & `gobind`
 - Android SDK (API 35) & Android NDK (r27+)
 - Gradle 8.11+
 
 ```bash
-cd core
-gomobile bind -v -androidapi 24 -target=android/arm64,android/arm -ldflags="-s -w" -o ../app/libs/anthologycore.aar ./mobile
-cd ..
-gradle assembleRelease
+gradle assembleDebug assembleRelease
 ```
 
 ---
@@ -115,9 +110,8 @@ atlas-android/
 ├── app/                          # Kotlin + Jetpack Compose + Media3 Android app
 │   └── src/main/java/app/atlas/tv/
 │       ├── data/                 # Models, OkHttp repository, DataStore settings, TV Watch Next
-│       ├── service/              # Android ForegroundService hosting the Go engine
 │       └── ui/                   # Home, Search, Catalog, Detail, Live TV, Library, Settings, Player
-├── core/                         # Embedded anthology-dav Go engine + mobile bindings
+├── core/                         # Server-side Go engine source (built and run by Atlas Server; not packaged in this client)
 │   ├── live/                     # Live TV catalog, resolvers, and native Turkish EPG
 │   ├── mobile/                   # gomobile-compatible StartServer / StopServer API
 │   ├── providers/                # TMDB discovery/details/person & streaming providers

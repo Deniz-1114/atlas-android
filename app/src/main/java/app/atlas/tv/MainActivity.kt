@@ -69,7 +69,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -78,8 +77,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.atlas.tv.data.AtlasSettings
 import app.atlas.tv.data.PlaybackArgs
-import app.atlas.tv.data.ServerMode
-import app.atlas.tv.service.AtlasServerService
 import app.atlas.tv.ui.screens.CatalogScreen
 import app.atlas.tv.ui.screens.DetailScreen
 import app.atlas.tv.ui.screens.HomeScreen
@@ -88,6 +85,8 @@ import app.atlas.tv.ui.screens.LiveTvScreen
 import app.atlas.tv.ui.screens.PlayerScreen
 import app.atlas.tv.ui.screens.SearchScreen
 import app.atlas.tv.ui.screens.SettingsScreen
+import app.atlas.tv.ui.screens.ServerConsoleScreen
+import app.atlas.tv.ui.screens.RemoteServerToolsScreen
 import app.atlas.tv.ui.components.tvClickable
 import app.atlas.tv.ui.theme.AtlasColors
 import app.atlas.tv.ui.theme.AtlasShapes
@@ -157,21 +156,6 @@ class MainActivity : ComponentActivity() {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-
-        lifecycleScope.launch {
-            val s = AtlasApp.instance.settings.getSettings()
-            if (s.serverMode == ServerMode.ON_DEVICE) {
-                val enableLan = s.bindLan && s.hasValidLanCredentials
-                if (s.bindLan && !enableLan) AtlasApp.instance.settings.updateBindLan(false)
-                AtlasServerService.start(
-                    applicationContext,
-                    enableLan,
-                    s.localPort,
-                    if (enableLan) s.lanUsername else "",
-                    if (enableLan) s.lanPassword else ""
-                )
-            }
         }
 
         setContent {
@@ -519,7 +503,17 @@ private fun AtlasNavHost(
             )
         }
         composable("settings") {
-            SettingsScreen(isTv = isTv)
+            SettingsScreen(
+                isTv = isTv,
+                onOpenServerConsole = { navController.navigate("server-console") },
+                onOpenRemoteServerTools = { navController.navigate("server-tools") }
+            )
+        }
+        composable("server-console") {
+            ServerConsoleScreen(onBack = { navController.popBackStack() })
+        }
+        composable("server-tools") {
+            RemoteServerToolsScreen(onBack = { navController.popBackStack() })
         }
         composable(
             route = "catalog/{mode}?title={title}&category={category}&type={type}&genreId={genreId}&personId={personId}",

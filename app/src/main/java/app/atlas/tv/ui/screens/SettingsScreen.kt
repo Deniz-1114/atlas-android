@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
@@ -95,8 +94,6 @@ import app.atlas.tv.data.PlaybackPreferences
 import java.text.DateFormat
 import java.util.Date
 import app.atlas.tv.data.UserProfile
-import app.atlas.tv.data.isValidLanCredentials
-import app.atlas.tv.service.AtlasServerService
 import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
@@ -111,7 +108,11 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(isTv: Boolean = false) {
+fun SettingsScreen(
+    isTv: Boolean = false,
+    onOpenServerConsole: () -> Unit = {},
+    onOpenRemoteServerTools: () -> Unit = {}
+) {
     val context = LocalContext.current
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
@@ -125,7 +126,6 @@ fun SettingsScreen(isTv: Boolean = false) {
     val playbackPreferences by app.settings.playbackPreferencesFlow.collectAsState(initial = PlaybackPreferences())
     val epgReminders by app.settings.epgRemindersFlow.collectAsState(initial = emptyList())
     val homeSectionOrder by app.settings.homeSectionOrderFlow.collectAsState(initial = HOME_SECTION_IDS)
-    val serverStatus by AtlasServerService.state.collectAsState()
 
     var settingsCategory by remember { mutableStateOf("profile") }
     var newProfileInput by remember { mutableStateOf("") }
@@ -138,8 +138,7 @@ fun SettingsScreen(isTv: Boolean = false) {
     var externalInput by remember(settings.externalUrl) { mutableStateOf(settings.externalUrl) }
     var externalUsernameInput by remember(settings.externalUsername) { mutableStateOf(settings.externalUsername) }
     var externalPasswordInput by remember(settings.externalPassword) { mutableStateOf(settings.externalPassword) }
-    var lanUsernameInput by remember(settings.lanUsername) { mutableStateOf(settings.lanUsername) }
-    var lanPasswordInput by remember(settings.lanPassword) { mutableStateOf(settings.lanPassword) }
+    var externalAdminTokenInput by remember(settings.externalAdminToken) { mutableStateOf(settings.externalAdminToken) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var healthInfo by remember { mutableStateOf<ServerHealth?>(null) }
     var testing by remember { mutableStateOf(false) }
@@ -150,9 +149,7 @@ fun SettingsScreen(isTv: Boolean = false) {
     var latestRelease by remember { mutableStateOf<AppReleaseInfo?>(null) }
     var updateAvailable by remember { mutableStateOf(false) }
 
-    var onDeviceFocused by remember { mutableStateOf(false) }
     var externalFocused by remember { mutableStateOf(false) }
-    val lanSharingFocusRequester = remember { FocusRequester() }
     val externalAddressFocusRequester = remember { FocusRequester() }
     val parentalPinFieldActivation = rememberTvTextFieldActivation(isTv)
     val profileNameFieldActivation = rememberTvTextFieldActivation(isTv)
@@ -195,18 +192,6 @@ fun SettingsScreen(isTv: Boolean = false) {
                     if (mergeBackupOnImport) app.settings.mergeBackupJson(json)
                     else app.settings.restoreBackupJson(json)
                 }.onSuccess {
-                    val restored = app.settings.getSettings()
-                    if (restored.serverMode == ServerMode.ON_DEVICE) {
-                        val enableLan = restored.bindLan && restored.hasValidLanCredentials
-                        if (restored.bindLan && !enableLan) app.settings.updateBindLan(false)
-                        AtlasServerService.start(
-                            context,
-                            enableLan,
-                            restored.localPort,
-                            if (enableLan) restored.lanUsername else "",
-                            if (enableLan) restored.lanPassword else ""
-                        )
-                    }
                     Toast.makeText(context, if (mergeBackupOnImport) "Profil verileri cihazlar arasında birleştirildi" else "Profil verileri içe aktarıldı", Toast.LENGTH_SHORT).show()
                     mergeBackupOnImport = false
                 }.onFailure {
@@ -226,7 +211,6 @@ fun SettingsScreen(isTv: Boolean = false) {
         val found = runCatching {
             app.repository.discoverServers(
                 extraCandidates = listOf(externalInput.trim(), settings.externalUrl),
-                localPort = settings.localPort,
                 username = externalUsernameInput,
                 password = externalPasswordInput
             )
@@ -238,8 +222,8 @@ fun SettingsScreen(isTv: Boolean = false) {
                 externalInput = best.url
                 healthInfo = best.health
                 app.settings.updateExternalUrl(best.url)
-                app.settings.updateExternalCredentials(externalUsernameInput, externalPasswordInput)
-                app.repository.updateExternalAuth(best.url, externalUsernameInput, externalPasswordInput)
+                app.settings.updateExternalCredentials(externalUsernameInput, externalPasswordInput, externalAdminTokenInput)
+                app.repository.updateExternalAuth(best.url, externalUsernameInput, externalPasswordInput, externalAdminTokenInput)
                 testResult = "Otomatik bulundu ve seçildi: ${best.url} • ${best.health.providerCount} Sağlayıcı • ${best.health.liveChannelsCount} Canlı Kanal"
             } else {
                 testResult = "${found.size} sunucu bulundu. Seçmek için birine tıklayın."
@@ -253,7 +237,6 @@ fun SettingsScreen(isTv: Boolean = false) {
     fun selectExternalServerMode() {
         scope.launch {
             app.settings.updateServerMode(ServerMode.EXTERNAL)
-            AtlasServerService.stop(context)
             runAutoServerDiscovery(autoSelect = true)
         }
     }
@@ -276,22 +259,6 @@ fun SettingsScreen(isTv: Boolean = false) {
         }
     }
 
-    suspend fun restartLocalServer(
-        bindLan: Boolean,
-        port: Int,
-        username: String = settings.lanUsername,
-        password: String = settings.lanPassword
-    ) {
-        val effectiveBindLan = bindLan && isValidLanCredentials(username, password)
-        if (bindLan && !effectiveBindLan) app.settings.updateBindLan(false)
-        AtlasServerService.start(
-            context,
-            effectiveBindLan,
-            port,
-            if (effectiveBindLan) username.trim() else "",
-            if (effectiveBindLan) password else ""
-        )
-    }
 
     Column(
         modifier = Modifier
@@ -795,166 +762,40 @@ fun SettingsScreen(isTv: Boolean = false) {
         }
 
         if (settingsCategory == "server") {
-            // Option 1: On-Device Server
             Surface(
                 shape = AtlasShapes.Card,
-                color = if (onDeviceFocused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
-                border = when {
-                    onDeviceFocused -> BorderStroke(2.5.dp, AtlasColors.Accent)
-                    settings.serverMode == ServerMode.ON_DEVICE -> BorderStroke(2.dp, AtlasColors.Accent)
-                    else -> BorderStroke(1.dp, AtlasColors.CardBorder)
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(AtlasShapes.Card)
+                color = AtlasColors.Surface,
+                border = BorderStroke(1.dp, AtlasColors.CardBorder),
+                modifier = Modifier.fillMaxWidth().clip(AtlasShapes.Card)
             ) {
-                Column(modifier = Modifier.padding(18.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onFocusChanged { onDeviceFocused = it.isFocused }
-                            .onPreviewKeyEvent { event ->
-                                if (isTv && settings.serverMode == ServerMode.ON_DEVICE &&
-                                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown
-                                ) {
-                                    runCatching { lanSharingFocusRequester.requestFocus() }.isSuccess
-                                } else false
-                            }
-                            .tvClickable(role = Role.RadioButton) {
-                                scope.launch {
-                                    app.settings.updateServerMode(ServerMode.ON_DEVICE)
-                                    restartLocalServer(settings.bindLan, settings.localPort)
-                                }
-                            },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = settings.serverMode == ServerMode.ON_DEVICE,
-                            onClick = null,
-                            colors = RadioButtonDefaults.colors(selectedColor = AtlasColors.Accent)
-                        )
-                        Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = AtlasColors.Sky)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Cihaz Üzerinde Çalıştır (On-Device)", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text("Gömülü Anthology motoru bu cihazda çalışır. Harici PC gerekmez.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
-                        }
-                    }
-
-                    if (settings.serverMode == ServerMode.ON_DEVICE) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Yerel Ağda Paylaş (LAN 0.0.0.0)", color = AtlasColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text("Diğer cihazların (Kodi / TV) bu telefona bağlanmasına izin ver", color = AtlasColors.TextSecondary, fontSize = 11.sp)
-                            }
-                            Switch(
-                                modifier = Modifier.focusRequester(lanSharingFocusRequester),
-                                checked = settings.bindLan,
-                                onCheckedChange = { checked ->
-                                    if (checked && !settings.hasValidLanCredentials) {
-                                        Toast.makeText(context, "Önce geçerli bir LAN kullanıcı adı ve parolası kaydedin", Toast.LENGTH_LONG).show()
-                                    } else {
-                                        scope.launch {
-                                            app.settings.updateBindLan(checked)
-                                            restartLocalServer(checked, settings.localPort)
-                                        }
-                                    }
-                                },
-                                colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text("LAN Erişim Bilgileri", color = AtlasColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        OutlinedTextField(
-                            value = lanUsernameInput,
-                            readOnly = lanUsernameFieldActivation.readOnly,
-                            onValueChange = { lanUsernameInput = it.take(64) },
-                            label = { Text("Kullanıcı adı") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
-                            modifier = Modifier.fillMaxWidth().then(lanUsernameFieldActivation.modifier).tvTextFieldFocusExit(isTv)
-                        )
-                        OutlinedTextField(
-                            value = lanPasswordInput,
-                            readOnly = lanPasswordFieldActivation.readOnly,
-                            onValueChange = { lanPasswordInput = it.take(128) },
-                            label = { Text("Parola (en az 8 karakter)") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                            modifier = Modifier.fillMaxWidth().then(lanPasswordFieldActivation.modifier).tvTextFieldFocusExit(isTv)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
+                Column(Modifier.padding(18.dp)) {
+                    Text("Server Control Center", color = AtlasColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Manage server API features with native controls, or open its full web console for advanced server-side options. Android service and device settings must still be changed on the server device.",
+                        color = AtlasColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TvPillButton(
-                            text = "LAN bilgilerini kaydet",
-                            icon = Icons.Default.Save,
-                            onClick = {
-                                if (!isValidLanCredentials(lanUsernameInput, lanPasswordInput)) {
-                                    Toast.makeText(
-                                        context,
-                                        "Kullanıcı adı 1–64 harf/rakam/nokta/alt çizgi/tire; parola 8–128 karakter olmalı",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } else {
-                                    scope.launch {
-                                        runCatching {
-                                            app.settings.updateLanCredentials(lanUsernameInput, lanPasswordInput)
-                                            restartLocalServer(
-                                                settings.bindLan,
-                                                settings.localPort,
-                                                lanUsernameInput.trim(),
-                                                lanPasswordInput
-                                            )
-                                        }.onSuccess {
-                                            Toast.makeText(context, "LAN erişim bilgileri kaydedildi", Toast.LENGTH_SHORT).show()
-                                        }.onFailure {
-                                            Toast.makeText(context, "LAN bilgileri kaydedilemedi: ${it.message}", Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                }
-                            }
+                            text = "Native Server Tools",
+                            icon = Icons.Default.NetworkCheck,
+                            primary = true,
+                            onClick = onOpenRemoteServerTools
                         )
-                        Text(
-                            if (settings.bindLan) {
-                                "Bu kullanıcı adı ve parola Kodi/VLC gibi istemcilerde kullanılacak. HTTP Basic parola aktarımını şifrelemez; yalnızca güvendiğiniz ağlarda paylaşın."
-                            } else {
-                                "LAN paylaşımını açmadan önce bir kullanıcı adı ve en az 8 karakterli parola kaydedin."
-                            },
-                            color = AtlasColors.TextSecondary,
-                            fontSize = 11.sp
+                        TvPillButton(
+                            text = "Full Server Console",
+                            icon = Icons.Default.Cloud,
+                            primary = false,
+                            onClick = onOpenServerConsole
                         )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = if (serverStatus.running) AtlasColors.Success else AtlasColors.AccentGold,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            val statusMsg = when {
-                                serverStatus.running && settings.bindLan && serverStatus.lanUrl.isNotBlank() ->
-                                    "Çalışıyor • ${serverStatus.baseUrl} (LAN: ${serverStatus.lanUrl})"
-                                serverStatus.running -> "Çalışıyor • ${serverStatus.baseUrl}"
-                                serverStatus.error != null -> "Hata: ${serverStatus.error}"
-                                else -> "Başlatılıyor..."
-                            }
-                            Text(statusMsg, color = AtlasColors.Sky, fontSize = 12.sp)
-                        }
                     }
                 }
             }
+            Spacer(Modifier.height(14.dp))
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Option 2: External Server
+            // External server connection
             Surface(
                 shape = AtlasShapes.Card,
                 color = if (externalFocused) AtlasColors.SurfaceVariant else AtlasColors.Surface,
@@ -989,7 +830,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Harici Sunucuya Bağlan", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text("Debian ev sunucusu veya Tailscale üzerinden uzak Anthology sunucusu.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                            Text("Atlas Server cihazınızın Wi‑Fi, Ethernet veya Tailscale adresi.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
                         }
                     }
 
@@ -1068,8 +909,29 @@ fun SettingsScreen(isTv: Boolean = false) {
                             unfocusedTextColor = AtlasColors.TextPrimary
                         )
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = externalAdminTokenInput,
+                        onValueChange = { externalAdminTokenInput = it.take(1024) },
+                        label = { Text("Admin API Token (X-Atlas-Token, isteğe bağlı)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                        modifier = Modifier.fillMaxWidth().tvTextFieldFocusExit(isTv),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = AtlasColors.Accent,
+                            unfocusedBorderColor = AtlasColors.CardBorder,
+                            focusedTextColor = AtlasColors.TextPrimary,
+                            unfocusedTextColor = AtlasColors.TextPrimary
+                        )
+                    )
                     Text(
-                        "Kimlik bilgileri yalnızca bu sunucu adresine gönderilir. HTTP bağlantısında şifrelenmez; dış ağlarda HTTPS kullanın.",
+                        "Token is stored on this device and sent only to the configured server as X-Atlas-Token. It grants the server-side permissions associated with that token. Use HTTPS outside a trusted LAN.",
+                        color = AtlasColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        "Basic credentials and the admin token are sent only to this server. HTTP traffic is not encrypted; use HTTPS on untrusted networks.",
                         color = AtlasColors.TextSecondary,
                         fontSize = 11.sp
                     )
@@ -1124,8 +986,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                                         scope.launch {
                                             app.settings.updateExternalUrl(srv.url)
                                             app.settings.updateServerMode(ServerMode.EXTERNAL)
-                                            AtlasServerService.stop(context)
-                                            testResult = "Seçildi: ${srv.url} • ${srv.health.providerCount} Sağlayıcı • ${srv.health.liveChannelsCount} Canlı Kanal"
+                                                                            testResult = "Seçildi: ${srv.url} • ${srv.health.providerCount} Sağlayıcı • ${srv.health.liveChannelsCount} Canlı Kanal"
                                         }
                                     }
                                 )
@@ -1145,11 +1006,10 @@ fun SettingsScreen(isTv: Boolean = false) {
                             onClick = {
                                 scope.launch {
                                     app.settings.updateExternalUrl(externalInput)
-                                    app.settings.updateExternalCredentials(externalUsernameInput, externalPasswordInput)
-                                    app.repository.updateExternalAuth(externalInput, externalUsernameInput, externalPasswordInput)
+                                    app.settings.updateExternalCredentials(externalUsernameInput, externalPasswordInput, externalAdminTokenInput)
+                                    app.repository.updateExternalAuth(externalInput, externalUsernameInput, externalPasswordInput, externalAdminTokenInput)
                                     app.settings.updateServerMode(ServerMode.EXTERNAL)
-                                    AtlasServerService.stop(context)
-                                    testResult = "Harici sunucu kaydedildi."
+                                                            testResult = "Harici sunucu kaydedildi."
                                 }
                             }
                         )
@@ -1170,7 +1030,7 @@ fun SettingsScreen(isTv: Boolean = false) {
                                     testing = true
                                     testResult = null
                                     try {
-                                        app.repository.updateExternalAuth(externalInput, externalUsernameInput, externalPasswordInput)
+                                        app.repository.updateExternalAuth(externalInput, externalUsernameInput, externalPasswordInput, externalAdminTokenInput)
                                         val h = app.repository.checkHealth(externalInput.trim())
                                         healthInfo = h
                                         testResult = "Bağlantı Başarılı • ${h.providerCount} Sağlayıcı • ${h.liveChannelsCount} Canlı Kanal"

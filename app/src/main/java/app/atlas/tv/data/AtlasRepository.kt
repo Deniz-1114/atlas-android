@@ -28,21 +28,21 @@ import java.util.concurrent.TimeUnit
 class AtlasRepository(private val settings: SettingsStore) {
 
     @Volatile private var externalAuth: ExternalAuth? = null
-    private data class ExternalAuth(val host: String, val port: Int, val https: Boolean, val username: String, val password: String)
+    private data class ExternalAuth(val host: String, val port: Int, val https: Boolean, val username: String, val password: String, val adminToken: String)
 
     init {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             settings.settingsFlow.collect { current ->
-                updateExternalAuth(current.externalUrl, current.externalUsername, current.externalPassword)
+                updateExternalAuth(current.externalUrl, current.externalUsername, current.externalPassword, current.externalAdminToken)
             }
         }
     }
 
-    fun updateExternalAuth(baseUrl: String, username: String, password: String) {
+    fun updateExternalAuth(baseUrl: String, username: String, password: String, adminToken: String = "") {
         val uri = runCatching { Uri.parse(baseUrl.trim()) }.getOrNull()
         val effectivePort = uri?.let { if (it.port >= 0) it.port else if (it.scheme.equals("https", true)) 443 else 80 }
-        externalAuth = if (username.isNotBlank() && uri?.host != null && effectivePort != null) {
-            ExternalAuth(uri.host!!.lowercase(), effectivePort, uri.scheme.equals("https", true), username.trim(), password)
+        externalAuth = if ((username.isNotBlank() || adminToken.isNotBlank()) && uri?.host != null && effectivePort != null) {
+            ExternalAuth(uri.host!!.lowercase(), effectivePort, uri.scheme.equals("https", true), username.trim(), password, adminToken.trim())
         } else null
     }
 
@@ -58,9 +58,10 @@ class AtlasRepository(private val settings: SettingsStore) {
             val auth = externalAuth
             val url = request.url
             if (auth != null && url.host.equals(auth.host, ignoreCase = true) && url.port == auth.port && url.isHttps == auth.https) {
-                chain.proceed(request.newBuilder()
-                    .header("Authorization", Credentials.basic(auth.username, auth.password))
-                    .build())
+                val authenticated = request.newBuilder()
+                if (auth.username.isNotBlank()) authenticated.header("Authorization", Credentials.basic(auth.username, auth.password))
+                if (auth.adminToken.isNotBlank()) authenticated.header("X-Atlas-Token", auth.adminToken)
+                chain.proceed(authenticated.build())
             } else {
                 chain.proceed(request)
             }
@@ -127,13 +128,53 @@ class AtlasRepository(private val settings: SettingsStore) {
 
     private suspend fun refreshExternalAuth() {
         val current = settings.getSettings()
-        updateExternalAuth(current.externalUrl, current.externalUsername, current.externalPassword)
+        updateExternalAuth(current.externalUrl, current.externalUsername, current.externalPassword, current.externalAdminToken)
     }
 
     suspend fun baseUrl(): String {
         val current = settings.getSettings()
-        updateExternalAuth(current.externalUrl, current.externalUsername, current.externalPassword)
+        updateExternalAuth(current.externalUrl, current.externalUsername, current.externalPassword, current.externalAdminToken)
         return current.activeBaseUrl
+    }
+
+    suspend fun serverApiRequest(path: String, method: String = "GET", body: String? = null): String = withContext(Dispatchers.IO) {
+        refreshExternalAuth()
+        val target = baseUrl().trimEnd('/') + "/" + path.trimStart('/')
+        val builder = Request.Builder().url(target)
+        val requestBody = body?.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = when (method.uppercase()) {
+            "GET" -> builder.get().build()
+            "POST" -> builder.post(requestBody ?: ByteArray(0).toRequestBody(null)).build()
+            "PUT" -> builder.put(requestBody ?: ByteArray(0).toRequestBody("application/json".toMediaType())).build()
+            "DELETE" -> if (requestBody == null) builder.delete().build() else builder.delete(requestBody).build()
+            else -> throw IllegalArgumentException("Unsupported HTTP method")
+        }
+        httpClient.newCall(request).execute().use { response ->
+            val responseText = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}: ${responseText.take(500)}")
+            responseText
+        }
+    }
+
+    suspend fun uploadServerFile(path: String, fileName: String, input: java.io.InputStream, mimeType: String, length: Long = -1): String = withContext(Dispatchers.IO) {
+        refreshExternalAuth()
+        val uploadBody = object : okhttp3.RequestBody() {
+            override fun contentType() = mimeType.toMediaType()
+            override fun contentLength() = length
+            override fun writeTo(sink: okio.BufferedSink) {
+                input.use { stream -> stream.copyTo(sink.outputStream()); sink.flush() }
+            }
+        }
+        val request = Request.Builder()
+            .url(baseUrl().trimEnd('/') + "/" + path.trimStart('/'))
+            .header("X-File-Name", fileName)
+            .post(uploadBody)
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            val responseText = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}: ${responseText.take(500)}")
+            responseText
+        }
     }
 
     suspend fun checkHealth(customBaseUrl: String? = null): ServerHealth = withContext(Dispatchers.IO) {
