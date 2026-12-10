@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -87,6 +88,7 @@ import app.atlas.tv.ui.screens.SearchScreen
 import app.atlas.tv.ui.screens.SettingsScreen
 import app.atlas.tv.ui.screens.ServerConsoleScreen
 import app.atlas.tv.ui.screens.RemoteServerToolsScreen
+import app.atlas.tv.ui.screens.RadioScreen
 import app.atlas.tv.ui.components.tvClickable
 import app.atlas.tv.ui.theme.AtlasColors
 import app.atlas.tv.ui.theme.AtlasShapes
@@ -111,6 +113,7 @@ private val TopTabs = listOf(
     NavTab("home", "Ana Sayfa", Icons.Default.Home),
     NavTab("search", "Ara", Icons.Default.Search),
     NavTab("live", "Canlı TV", Icons.Default.LiveTv),
+    NavTab("radio", "Radyo", Icons.Default.Radio),
     NavTab("library", "Kitaplık", Icons.Default.Bookmarks),
     NavTab("settings", "Ayarlar", Icons.Default.Settings)
 )
@@ -494,6 +497,9 @@ private fun AtlasNavHost(
                 isTv = isTv,
                 onPlayChannel = onPlayLive
             )
+        }
+        composable("radio") {
+            RadioScreen(isTv = isTv)
         }
         composable("library") {
             LibraryScreen(

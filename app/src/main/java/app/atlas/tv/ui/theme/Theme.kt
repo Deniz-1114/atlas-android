@@ -94,10 +94,10 @@ object AtlasColors {
 }
 
 object AtlasShapes {
-    val Card = RoundedCornerShape(18.dp)
-    val Control = RoundedCornerShape(12.dp)
+    val Card = RoundedCornerShape(22.dp)
+    val Control = RoundedCornerShape(14.dp)
     val Poster = RoundedCornerShape(16.dp)
-    val Dialog = RoundedCornerShape(20.dp)
+    val Dialog = RoundedCornerShape(24.dp)
     val Pill = RoundedCornerShape(999.dp)
 }
 

@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.theme.AtlasColors
+import app.atlas.tv.ui.theme.AtlasShapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,29 +86,29 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
         }
     }
 
-    fun refreshHealth() = runAction("Server health") {
+    fun refreshHealth() = runAction("Sunucu sağlığı") {
         health = app.repository.serverApiRequest("health")
-        "Updated"
+        "Güncellendi"
     }
-    fun refreshLive() = runAction("Live status") {
+    fun refreshLive() = runAction("Canlı yayın durumu") {
         liveHealth = app.repository.serverApiRequest("api/live/health")
         epgStatus = app.repository.serverApiRequest("api/live/epg/status")
         scheduler = app.repository.serverApiRequest("api/live/scheduler")
         sourceConfig = app.repository.serverApiRequest("api/live/extra-sources")
         channelPrefsJson = app.repository.serverApiRequest("api/live/prefs")
-        "Updated live health, EPG, scheduler, sources and channel preferences"
+        "Canlı yayın, EPG, zamanlama, kaynaklar ve kanal tercihleri yenilendi"
     }
-    fun refreshRadio() = runAction("Radio") {
+    fun refreshRadio() = runAction("Radyo") {
         radioJson = app.repository.serverApiRequest("api/radio")
-        "${JSONObject(radioJson).optInt("count")} stations"
+        "${JSONObject(radioJson).optInt("count")} istasyon"
     }
-    fun refreshMedia() = runAction("Media") {
+    fun refreshMedia() = runAction("Medya") {
         mediaJson = app.repository.serverApiRequest("api/media")
-        "${JSONObject(mediaJson).optInt("count")} managed items"
+        "${JSONObject(mediaJson).optInt("count")} yönetilen öğe"
     }
     fun updateConfigList(field: String, item: String, enabled: Boolean) {
-        if (item.isBlank()) { message = "Enter an item first"; return }
-        runAction("Update $field") {
+        if (item.isBlank()) { message = "Önce bir değer girin"; return }
+        runAction("$field güncelle") {
             val current = JSONObject(app.repository.serverApiRequest("api/live/extra-sources"))
             val config = current.optJSONObject("config") ?: JSONObject()
             val old = config.optJSONArray(field) ?: JSONArray()
@@ -120,7 +122,7 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
         }
     }
     fun updateConfigBoolean(field: String, value: Boolean) {
-        runAction("Update $field") {
+        runAction("$field güncelle") {
             val current = JSONObject(app.repository.serverApiRequest("api/live/extra-sources"))
             val config = current.optJSONObject("config") ?: JSONObject()
             config.put(field, value)
@@ -131,8 +133,8 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
     }
     fun changeChannelPreference(favorite: Boolean? = null, hidden: Boolean? = null) {
         val id = channelIdInput.trim()
-        if (id.isBlank()) { message = "Enter a channel ID first"; return }
-        runAction("Channel preference") {
+        if (id.isBlank()) { message = "Önce kanal kimliğini girin"; return }
+        runAction("Kanal tercihi") {
             val prefs = JSONObject(app.repository.serverApiRequest("api/live/prefs")).optJSONObject("prefs")
             val preference = prefs?.optJSONObject(id)?.let { JSONObject(it.toString()) } ?: JSONObject()
             if (favorite != null) preference.put("favorite", favorite)
@@ -141,34 +143,34 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
             if (channelGroupInput.isNotBlank()) preference.put("custom_group", channelGroupInput.trim())
             app.repository.serverApiRequest("api/live/prefs/${Uri.encode(id)}", "PUT", preference.toString())
             channelPrefsJson = app.repository.serverApiRequest("api/live/prefs")
-            "Saved preference for $id"
+            "$id kanalı için tercih kaydedildi"
         }
     }
 
     val backupExport = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
-        if (uri != null) runAction("Backup export") {
+        if (uri != null) runAction("Yedek dışa aktarma") {
             val json = app.repository.serverApiRequest("api/backup?download=1")
             withContext(Dispatchers.IO) {
                 context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
-                    ?: error("Could not open the selected file")
+                    ?: error("Seçilen dosya açılamadı")
             }
-            "Saved"
+            "Kaydedildi"
         }
     }
     val backupImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri != null) runAction("Backup restore") {
+        if (uri != null) runAction("Yedeği geri yükleme") {
             val json = withContext(Dispatchers.IO) {
                 context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: error("Could not read the selected backup")
+                    ?: error("Seçilen yedek okunamadı")
             }
             app.repository.serverApiRequest("api/backup/restore", "POST", json)
         }
     }
     val m3uUpload = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) runAction("M3U upload") {
+        if (uri != null) runAction("M3U içe aktarma") {
             val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.ifBlank { "playlist.m3u" } ?: "playlist.m3u"
             val content = withContext(Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("Could not read playlist file")
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: error("Oynatma listesi dosyası okunamadı")
             }
             val response = app.repository.serverApiRequest("api/live/extra-sources/upload", "POST", JSONObject().put("name", name).put("content", content).toString())
             sourceConfig = app.repository.serverApiRequest("api/live/extra-sources")
@@ -176,10 +178,10 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
         }
     }
     val mediaUpload = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) runAction("Media upload") {
+        if (uri != null) runAction("Medya yükleme") {
             val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.takeIf { it.isNotBlank() } ?: "upload.bin"
             val length = runCatching { context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L }.getOrDefault(-1L)
-            val stream = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri) } ?: error("Could not read the selected file")
+            val stream = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri) } ?: error("Seçilen dosya okunamadı")
             app.repository.uploadServerFile("api/media/upload", name, stream, context.contentResolver.getType(uri) ?: "application/octet-stream", length)
             mediaJson = app.repository.serverApiRequest("api/media")
             "Uploaded $name"
@@ -188,44 +190,44 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
 
     Column(
         Modifier.fillMaxSize().background(AtlasColors.Background).verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 22.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ToolButton(text = "Back", icon = Icons.Default.Refresh, primary = false, onClick = onBack)
-            Text("Server Tools", color = AtlasColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            ToolButton(text = "Geri", icon = Icons.Default.Refresh, primary = false, onClick = onBack)
+            Text("Sunucu Araçları", color = AtlasColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             if (busy) CircularProgressIndicator(Modifier.padding(start = 6.dp), color = AtlasColors.Accent)
         }
         Text(
-            "Native client controls for operations provided by the connected server API. Device-local service controls are not available remotely.",
+            "Bağlı sunucunun API üzerinden sunduğu işlemleri buradan yönetin. Sunucu cihazındaki Android hizmeti ve sistem ayarları uzaktan değiştirilemez.",
             color = AtlasColors.TextSecondary,
             fontSize = 12.sp
         )
         message?.let { Text(it, color = AtlasColors.Sky, fontSize = 12.sp) }
 
-        ToolsCard("Server status") {
-            ToolButton("Refresh health", Icons.Default.Refresh, onClick = ::refreshHealth)
+        ToolsCard("Sunucu durumu") {
+            ToolButton("Sağlığı yenile", Icons.Default.Refresh, onClick = ::refreshHealth)
             if (health.isNotBlank()) JsonPreview(health)
         }
 
-        ToolsCard("Live TV, EPG and playlists") {
+        ToolsCard("Canlı TV, EPG ve oynatma listeleri") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolButton("Refresh status", Icons.Default.Refresh, onClick = ::refreshLive)
-                ToolButton("Check streams", Icons.Default.Refresh, primary = false, onClick = {
-                    runAction("Stream check") { app.repository.serverApiRequest("api/live/health/check?force=1", "POST") }
+                ToolButton("Durumu yenile", Icons.Default.Refresh, onClick = ::refreshHealth)
+                ToolButton("Yayınları denetle", Icons.Default.Refresh, primary = false, onClick = {
+                    runAction("Yayın denetimi") { app.repository.serverApiRequest("api/live/health/check?force=1", "POST") }
                 })
-                ToolButton("Refresh EPG", Icons.Default.Refresh, primary = false, onClick = {
-                    runAction("EPG refresh") { app.repository.serverApiRequest("api/live/epg/refresh", "POST") }
+                ToolButton("EPG’yi yenile", Icons.Default.Refresh, primary = false, onClick = {
+                    runAction("EPG yenileme") { app.repository.serverApiRequest("api/live/epg/refresh", "POST") }
                 })
-                ToolButton("Reload channels", Icons.Default.Refresh, primary = false, onClick = {
-                    runAction("Live reload") { app.repository.serverApiRequest("api/live/reload", "POST") }
+                ToolButton("Kanalları yeniden yükle", Icons.Default.Refresh, primary = false, onClick = {
+                    runAction("Canlı yayınları yenile") { app.repository.serverApiRequest("api/live/reload", "POST") }
                 })
             }
-            if (liveHealth.isNotBlank()) JsonPreview("Live health\n$liveHealth")
+            if (liveHealth.isNotBlank()) JsonPreview("Canlı yayın sağlığı\n$liveHealth")
             if (epgStatus.isNotBlank()) JsonPreview("EPG status\n$epgStatus")
             if (scheduler.isNotBlank()) JsonPreview("Auto-refresh scheduler\n$scheduler")
             if (sourceConfig.isNotBlank()) {
-                JsonPreview("Playlist configuration\n$sourceConfig")
+                JsonPreview("Oynatma listesi ayarları\n$sourceConfig")
                 val sourceRoot = runCatching { JSONObject(sourceConfig) }.getOrDefault(JSONObject())
                 val sourceSettings = sourceRoot.optJSONObject("config") ?: JSONObject()
                 val enabledBuiltins = sourceSettings.optJSONArray("enabled_builtins") ?: JSONArray()
@@ -236,7 +238,7 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                     val enabled = (0 until enabledBuiltins.length()).any { enabledBuiltins.optString(it) == id }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(preset.optString("name", id), color = AtlasColors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 12.sp)
-                        ToolButton(if (enabled) "Disable" else "Enable", Icons.Default.Refresh, primary = false, onClick = { updateConfigList("enabled_builtins", id, !enabled) })
+                        ToolButton(if (enabled) "Devre dışı bırak" else "Etkinleştir", Icons.Default.Refresh, primary = false, onClick = { updateConfigList("enabled_builtins", id, !enabled) })
                     }
                 }
                 val customEpgs = sourceSettings.optJSONArray("custom_epg_urls") ?: JSONArray()
@@ -244,8 +246,8 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                     val customEpg = customEpgs.optString(index)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(customEpg, color = AtlasColors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 11.sp)
-                        ToolButton("Remove", Icons.Default.DeleteOutline, primary = false, onClick = {
-                            runAction("Remove custom EPG") {
+                        ToolButton("Kaldır", Icons.Default.DeleteOutline, primary = false, onClick = {
+                            runAction("Özel EPG’yi kaldır") {
                                 val fresh = JSONObject(app.repository.serverApiRequest("api/live/extra-sources"))
                                 val config = fresh.optJSONObject("config") ?: JSONObject()
                                 val old = config.optJSONArray("custom_epg_urls") ?: JSONArray()
@@ -260,18 +262,18 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val includeNew = sourceSettings.optBoolean("include_new_channels", false)
-                    ToolButton(if (includeNew) "Stop including new channels" else "Include new channels", Icons.Default.Refresh, primary = false, onClick = { updateConfigBoolean("include_new_channels", !includeNew) })
+                    ToolButton(if (includeNew) "Yeni kanalları dahil etmeyi durdur" else "Yeni kanalları dahil et", Icons.Default.Refresh, primary = false, onClick = { updateConfigBoolean("include_new_channels", !includeNew) })
                     val autoCheck = sourceSettings.optBoolean("auto_health_check", false)
-                    ToolButton(if (autoCheck) "Disable scheduled health check" else "Enable scheduled health check", Icons.Default.Refresh, primary = false, onClick = { updateConfigBoolean("auto_health_check", !autoCheck) })
+                    ToolButton(if (autoCheck) "Zamanlanmış yayın denetimini kapat" else "Zamanlanmış yayın denetimini aç", Icons.Default.Refresh, primary = false, onClick = { updateConfigBoolean("auto_health_check", !autoCheck) })
                 }
                 val customSources = sourceSettings.optJSONArray("custom_sources") ?: JSONArray()
                 for (index in 0 until customSources.length()) {
                     val source = customSources.optJSONObject(index) ?: continue
                     val sourceId = source.optString("id")
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${source.optString("name")} • ${if (source.optBoolean("enabled")) "Enabled" else "Disabled"}", color = AtlasColors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 12.sp)
-                        ToolButton(if (source.optBoolean("enabled")) "Disable" else "Enable", Icons.Default.Refresh, primary = false, onClick = {
-                            runAction("Toggle playlist") {
+                        Text("${source.optString("name")} • ${if (source.optBoolean("enabled")) "Etkin" else "Devre dışı"}", color = AtlasColors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                        ToolButton(if (source.optBoolean("enabled")) "Devre dışı bırak" else "Etkinleştir", Icons.Default.Refresh, primary = false, onClick = {
+                            runAction("Oynatma listesini aç/kapat") {
                                 val fresh = JSONObject(app.repository.serverApiRequest("api/live/extra-sources"))
                                 val config = fresh.optJSONObject("config") ?: JSONObject()
                                 val sources = config.optJSONArray("custom_sources") ?: JSONArray()
@@ -280,11 +282,11 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                                     if (entry != null && entry.optString("id") == sourceId) entry.put("enabled", !source.optBoolean("enabled"))
                                 }
                                 sourceConfig = app.repository.serverApiRequest("api/live/extra-sources", "PUT", config.toString())
-                                "Updated"
+                                "Güncellendi"
                             }
                         })
-                        ToolButton("Remove", Icons.Default.DeleteOutline, primary = false, onClick = {
-                            runAction("Remove playlist") {
+                        ToolButton("Kaldır", Icons.Default.DeleteOutline, primary = false, onClick = {
+                            runAction("Oynatma listesini kaldır") {
                                 val response = app.repository.serverApiRequest("api/live/extra-sources/${Uri.encode(sourceId)}", "DELETE")
                                 sourceConfig = app.repository.serverApiRequest("api/live/extra-sources")
                                 response
@@ -293,34 +295,34 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            OutlinedTextField(sourceUrl, { sourceUrl = it }, label = { Text("Custom M3U URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            ToolButton("Import M3U file", Icons.Default.CloudDownload, primary = false, onClick = { m3uUpload.launch("*/*") })
-            ToolButton("Add playlist URL", Icons.Default.Save, primary = false, onClick = {
+            OutlinedTextField(sourceUrl, { sourceUrl = it }, label = { Text("Özel M3U adresi") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            ToolButton("M3U dosyası içe aktar", Icons.Default.CloudDownload, primary = false, onClick = { m3uUpload.launch("*/*") })
+            ToolButton("Oynatma listesi adresi ekle", Icons.Default.Save, primary = false, onClick = {
                 val url = sourceUrl.trim()
                 if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                    message = "Enter an http:// or https:// M3U URL"
-                } else runAction("Add playlist") {
+                    message = "http:// veya https:// ile başlayan M3U adresi girin"
+                } else runAction("Oynatma listesi ekle") {
                     val current = JSONObject(app.repository.serverApiRequest("api/live/extra-sources"))
                     val config = current.optJSONObject("config") ?: JSONObject()
                     val list = config.optJSONArray("custom_sources") ?: JSONArray().also { config.put("custom_sources", it) }
-                    list.put(JSONObject().put("name", url.substringAfterLast('/').ifBlank { "Custom playlist" }).put("url", url).put("kind", "url").put("enabled", true))
+                    list.put(JSONObject().put("name", url.substringAfterLast('/').ifBlank { "Özel oynatma listesi" }).put("url", url).put("kind", "url").put("enabled", true))
                     val response = app.repository.serverApiRequest("api/live/extra-sources", "PUT", config.toString())
                     sourceConfig = response
                     sourceUrl = ""
-                    "Playlist added and sources reloaded"
+                    "Oynatma listesi eklendi ve kaynaklar yenilendi"
                 }
             })
-            OutlinedTextField(epgUrlInput, { epgUrlInput = it }, label = { Text("Custom XMLTV EPG URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(epgRegionInput, { epgRegionInput = it.uppercase().take(2) }, label = { Text("Regional EPG code (AZ, BG, CY; TR is always on)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(epgUrlInput, { epgUrlInput = it }, label = { Text("Özel XMLTV EPG adresi") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(epgRegionInput, { epgRegionInput = it.uppercase().take(2) }, label = { Text("Bölgesel EPG kodu (AZ, BG, CY; TR daima açık)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolButton("Enable region", Icons.Default.Save, primary = false, onClick = { updateConfigList("enabled_epg_regions", epgRegionInput, true) })
-                ToolButton("Disable region", Icons.Default.DeleteOutline, primary = false, onClick = { updateConfigList("enabled_epg_regions", epgRegionInput, false) })
+                ToolButton("Bölgeyi etkinleştir", Icons.Default.Save, primary = false, onClick = { updateConfigList("enabled_epg_regions", epgRegionInput, true) })
+                ToolButton("Bölgeyi kapat", Icons.Default.DeleteOutline, primary = false, onClick = { updateConfigList("enabled_epg_regions", epgRegionInput, false) })
             }
-            OutlinedTextField(refreshHoursInput, { refreshHoursInput = it.filter(Char::isDigit).take(2) }, label = { Text("Auto-refresh hours (0, 6, 12, 24)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            ToolButton("Save EPG schedule", Icons.Default.Save, primary = false, onClick = {
-                runAction("EPG settings") {
+            OutlinedTextField(refreshHoursInput, { refreshHoursInput = it.filter(Char::isDigit).take(2) }, label = { Text("Otomatik yenileme saati (0, 6, 12, 24)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            ToolButton("EPG zamanlamasını kaydet", Icons.Default.Save, primary = false, onClick = {
+                runAction("EPG ayarları") {
                     val hours = refreshHoursInput.toIntOrNull() ?: 0
-                    require(hours in setOf(0, 6, 12, 24)) { "Use 0, 6, 12, or 24 hours" }
+                    require(hours in setOf(0, 6, 12, 24)) { "0, 6, 12 veya 24 saat değerlerinden birini kullanın" }
                     val current = JSONObject(app.repository.serverApiRequest("api/live/extra-sources"))
                     val config = current.optJSONObject("config") ?: JSONObject()
                     if (epgUrlInput.startsWith("http://") || epgUrlInput.startsWith("https://")) {
@@ -332,23 +334,23 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                     sourceConfig = result
                     scheduler = app.repository.serverApiRequest("api/live/scheduler")
                     epgUrlInput = ""
-                    "Saved and reloaded"
+                    "Kaydedildi ve yenilendi"
                 }
             })
         }
 
-        ToolsCard("Live channel preferences") {
+        ToolsCard("Canlı kanal tercihleri") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolButton("Load preferences", Icons.Default.Refresh, onClick = {
-                    runAction("Channel preferences") {
+                ToolButton("Tercihleri yükle", Icons.Default.Refresh, onClick = {
+                    runAction("Kanal tercihleri") {
                         channelPrefsJson = app.repository.serverApiRequest("api/live/prefs")
-                        "Loaded"
+                        "Yüklendi"
                     }
                 })
-                ToolButton("Load channels", Icons.Default.Refresh, primary = false, onClick = {
-                    runAction("Live channels") {
+                ToolButton("Kanalları yükle", Icons.Default.Refresh, primary = false, onClick = {
+                    runAction("Canlı kanallar") {
                         channelsJson = app.repository.serverApiRequest("api/live/channels")
-                        "${JSONObject(channelsJson).optInt("total")} channels"
+                        "${JSONObject(channelsJson).optInt("total")} kanal"
                     }
                 })
             }
@@ -360,18 +362,18 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                     ToolButton("${channel.optString("name", id)}  ·  $id", Icons.Default.Save, primary = false, onClick = { channelIdInput = id })
                 }
             }
-            OutlinedTextField(channelIdInput, { channelIdInput = it }, label = { Text("Channel ID (from server live catalog)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(channelNameInput, { channelNameInput = it }, label = { Text("Custom display name (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(channelGroupInput, { channelGroupInput = it }, label = { Text("Custom group (optional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(channelIdInput, { channelIdInput = it }, label = { Text("Kanal kimliği (sunucu kataloğundan)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(channelNameInput, { channelNameInput = it }, label = { Text("Özel görünen ad (isteğe bağlı)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(channelGroupInput, { channelGroupInput = it }, label = { Text("Özel grup (isteğe bağlı)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolButton("Favorite", Icons.Default.Save, primary = false, onClick = { changeChannelPreference(favorite = true) })
-                ToolButton("Unfavorite", Icons.Default.Save, primary = false, onClick = { changeChannelPreference(favorite = false) })
-                ToolButton("Hide", Icons.Default.DeleteOutline, primary = false, onClick = { changeChannelPreference(hidden = true) })
-                ToolButton("Show", Icons.Default.Refresh, primary = false, onClick = { changeChannelPreference(hidden = false) })
-                ToolButton("Save name", Icons.Default.Save, primary = false, onClick = { changeChannelPreference() })
+                ToolButton("Favoriye ekle", Icons.Default.Save, primary = false, onClick = { changeChannelPreference(favorite = true) })
+                ToolButton("Favoriden çıkar", Icons.Default.Save, primary = false, onClick = { changeChannelPreference(favorite = false) })
+                ToolButton("Gizle", Icons.Default.DeleteOutline, primary = false, onClick = { changeChannelPreference(hidden = true) })
+                ToolButton("Göster", Icons.Default.Refresh, primary = false, onClick = { changeChannelPreference(hidden = false) })
+                ToolButton("Adı kaydet", Icons.Default.Save, primary = false, onClick = { changeChannelPreference() })
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("unhide_all" to "Unhide all", "hide_geo" to "Hide geo-blocked", "hide_dead" to "Hide offline", "reset_all" to "Reset prefs").forEach { (action, title) ->
+                listOf("unhide_all" to "Tümünü göster", "hide_geo" to "Bölge engellilerini gizle", "hide_dead" to "Çevrimdışı olanları gizle", "reset_all" to "Tercihleri sıfırla").forEach { (action, title) ->
                     ToolButton(title, Icons.Default.Refresh, primary = false, onClick = {
                         runAction(title) {
                             val response = app.repository.serverApiRequest("api/live/prefs/bulk", "POST", JSONObject().put("action", action).toString())
@@ -384,11 +386,11 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
             if (channelPrefsJson.isNotBlank()) JsonPreview(channelPrefsJson)
         }
 
-        ToolsCard("Internet radio") {
+        ToolsCard("İnternet radyosu") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolButton("Refresh stations", Icons.Default.Refresh, onClick = ::refreshRadio)
-                ToolButton("Radio playlist", Icons.Default.CloudDownload, primary = false, onClick = {
-                    runAction("Radio playlist") { "${app.repository.baseUrl()}/radio.m3u" }
+                ToolButton("İstasyonları yenile", Icons.Default.Refresh, onClick = ::refreshRadio)
+                ToolButton("Radyo çalma listesi", Icons.Default.CloudDownload, primary = false, onClick = {
+                    runAction("Radyo çalma listesi") { "${app.repository.baseUrl()}/radio.m3u" }
                 })
             }
             if (radioJson.isNotBlank()) {
@@ -397,16 +399,16 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                     val station = stations.optJSONObject(index) ?: continue
                     val id = station.optString("id")
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${station.optString("name")} • ${if (station.optBoolean("enabled")) "Enabled" else "Disabled"}", color = AtlasColors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 12.sp)
-                        ToolButton(if (station.optBoolean("enabled")) "Disable" else "Enable", Icons.Default.Refresh, primary = false, onClick = {
-                            runAction("Update station") {
+                        Text("${station.optString("name")} • ${if (station.optBoolean("enabled")) "Etkin" else "Devre dışı"}", color = AtlasColors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                        ToolButton(if (station.optBoolean("enabled")) "Devre dışı bırak" else "Etkinleştir", Icons.Default.Refresh, primary = false, onClick = {
+                            runAction("İstasyonu güncelle") {
                                 val response = app.repository.serverApiRequest("api/radio/${Uri.encode(id)}", "PUT", JSONObject().put("enabled", !station.optBoolean("enabled")).toString())
                                 radioJson = app.repository.serverApiRequest("api/radio")
                                 response
                             }
                         })
-                        if (!station.optBoolean("builtin")) ToolButton("Delete", Icons.Default.DeleteOutline, primary = false, onClick = {
-                            runAction("Delete station") {
+                        if (!station.optBoolean("builtin")) ToolButton("Sil", Icons.Default.DeleteOutline, primary = false, onClick = {
+                            runAction("İstasyonu sil") {
                                 val result = app.repository.serverApiRequest("api/radio/${Uri.encode(id)}", "DELETE")
                                 radioJson = app.repository.serverApiRequest("api/radio")
                                 result
@@ -415,11 +417,11 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            OutlinedTextField(radioName, { radioName = it }, label = { Text("Station name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(radioUrl, { radioUrl = it }, label = { Text("Station stream URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            ToolButton("Add station", Icons.Default.Save, primary = false, onClick = {
-                runAction("Add station") {
-                    require(radioName.isNotBlank() && radioUrl.startsWith("http")) { "Enter a station name and HTTP(S) stream URL" }
+            OutlinedTextField(radioName, { radioName = it }, label = { Text("İstasyon adı") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(radioUrl, { radioUrl = it }, label = { Text("İstasyon yayın adresi") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            ToolButton("İstasyon ekle", Icons.Default.Save, primary = false, onClick = {
+                runAction("İstasyon ekle") {
+                    require(radioName.isNotBlank() && radioUrl.startsWith("http")) { "İstasyon adı ve HTTP(S) yayın adresi girin" }
                     val response = app.repository.serverApiRequest("api/radio", "POST", JSONObject().put("name", radioName).put("url", radioUrl).toString())
                     radioJson = app.repository.serverApiRequest("api/radio")
                     radioName = ""; radioUrl = ""
@@ -428,12 +430,12 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
             })
         }
 
-        ToolsCard("Local media library") {
+        ToolsCard("Yerel medya kitaplığı") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolButton("Refresh media", Icons.Default.Refresh, onClick = ::refreshMedia)
-                ToolButton("Upload media", Icons.Default.CloudDownload, primary = false, onClick = { mediaUpload.launch("*/*") })
-                ToolButton("Media playlist", Icons.Default.CloudDownload, primary = false, onClick = {
-                    runAction("Media playlist") { "${app.repository.baseUrl()}/media.m3u" }
+                ToolButton("Medyayı yenile", Icons.Default.Refresh, onClick = ::refreshMedia)
+                ToolButton("Medya yükle", Icons.Default.CloudDownload, primary = false, onClick = { mediaUpload.launch("*/*") })
+                ToolButton("Medya çalma listesi", Icons.Default.CloudDownload, primary = false, onClick = {
+                    runAction("Medya çalma listesi") { "${app.repository.baseUrl()}/media.m3u" }
                 })
             }
             if (mediaJson.isNotBlank()) {
@@ -442,9 +444,10 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                     val item = items.optJSONObject(index) ?: continue
                     val id = item.optString("id")
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${item.optString("name")} • ${item.optString("kind")}", color = AtlasColors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 12.sp)
-                        ToolButton("Delete", Icons.Default.DeleteOutline, primary = false, onClick = {
-                            runAction("Delete media") {
+                        val mediaKind = when (item.optString("kind")) { "audio" -> "Ses"; "video" -> "Görüntü"; else -> "Medya" }
+                        Text("${item.optString("name")} • $mediaKind", color = AtlasColors.TextPrimary, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                        ToolButton("Sil", Icons.Default.DeleteOutline, primary = false, onClick = {
+                            runAction("Medyayı sil") {
                                 val result = app.repository.serverApiRequest("api/media/${Uri.encode(id)}", "DELETE")
                                 mediaJson = app.repository.serverApiRequest("api/media")
                                 result
@@ -455,10 +458,10 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
             }
         }
 
-        ToolsCard("Server Web UI appearance") {
+        ToolsCard("Sunucu web arayüzü görünümü") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolButton("Load", Icons.Default.Refresh, onClick = {
-                    runAction("UI preferences") {
+                ToolButton("Yükle", Icons.Default.Refresh, onClick = {
+                    runAction("Arayüz tercihleri") {
                         val root = JSONObject(app.repository.serverApiRequest("api/ui-prefs"))
                         val prefs = root.optJSONObject("prefs") ?: JSONObject()
                         uiTheme = prefs.optString("theme", "dark")
@@ -467,8 +470,8 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                         prefs.toString()
                     }
                 })
-                ToolButton("Save", Icons.Default.Save, primary = false, onClick = {
-                    runAction("UI preferences") {
+                ToolButton("Kaydet", Icons.Default.Save, primary = false, onClick = {
+                    runAction("Arayüz tercihleri") {
                         app.repository.serverApiRequest(
                             "api/ui-prefs",
                             "PUT",
@@ -477,17 +480,32 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
                     }
                 })
             }
-            OutlinedTextField(uiTheme, { uiTheme = it.lowercase() }, label = { Text("Theme: dark or light") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(uiPalette, { uiPalette = it.lowercase() }, label = { Text("Palette: coral, ocean, forest, violet") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-            OutlinedTextField(uiLanguage, { uiLanguage = it.lowercase() }, label = { Text("Language: tr or en") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            Text("Tema", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("dark" to "Koyu", "light" to "Açık").forEach { (value, label) ->
+                    TvChip(label = label, selected = uiTheme == value, onClick = { uiTheme = value })
+                }
+            }
+            Text("Renk paleti", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("coral" to "Mercan", "ocean" to "Okyanus", "forest" to "Orman", "violet" to "Menekşe").forEach { (value, label) ->
+                    TvChip(label = label, selected = uiPalette == value, onClick = { uiPalette = value })
+                }
+            }
+            Text("Arayüz dili", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("tr" to "Türkçe", "en" to "İngilizce").forEach { (value, label) ->
+                    TvChip(label = label, selected = uiLanguage == value, onClick = { uiLanguage = value })
+                }
+            }
         }
 
-        ToolsCard("Server backup and restore") {
+        ToolsCard("Sunucu yedekleme ve geri yükleme") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolButton("Export backup", Icons.Default.CloudDownload, onClick = { backupExport.launch("atlas-server-backup.json") })
-                ToolButton("Restore backup", Icons.Default.Save, primary = false, onClick = { backupImport.launch(arrayOf("application/json", "text/*")) })
+                ToolButton("Yedeği dışa aktar", Icons.Default.CloudDownload, onClick = { backupExport.launch("atlas-server-backup.json") })
+                ToolButton("Yedeği geri yükle", Icons.Default.Save, primary = false, onClick = { backupImport.launch(arrayOf("application/json", "text/*")) })
             }
-            Text("Restore replaces server-side backup data. Keep a copy of the current server backup first.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+            Text("Geri yükleme sunucudaki yedek verilerinin üzerine yazar. Önce mevcut sunucu yedeğini saklayın.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
         }
     }
 }
@@ -495,8 +513,8 @@ fun RemoteServerToolsScreen(onBack: () -> Unit) {
 @Composable
 private fun ToolsCard(title: String, content: @Composable () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().background(AtlasColors.Surface, androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxWidth().background(AtlasColors.Surface, AtlasShapes.Card).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(title, color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
         content()
@@ -505,7 +523,20 @@ private fun ToolsCard(title: String, content: @Composable () -> Unit) {
 
 @Composable
 private fun JsonPreview(value: String) {
-    Text(value.take(6000), color = AtlasColors.TextSecondary, fontSize = 10.sp)
+    val labels = listOf(
+        "status" to "durum", "provider_count" to "sağlayıcı_sayısı", "library_count" to "kitaplık_sayısı",
+        "live_channels_count" to "canlı_kanal_sayısı", "extra_channels_count" to "ek_kanal_sayısı",
+        "local_media_count" to "yerel_medya_sayısı", "radio_stations_count" to "radyo_istasyonu_sayısı",
+        "channel_health" to "kanal_sağlığı", "summary" to "özet", "config" to "ayarlar",
+        "stats" to "istatistikler", "presets" to "hazır_listeler", "epg_status" to "epg_durumu",
+        "scheduler" to "zamanlayıcı", "prefs" to "tercihler", "regions" to "bölgeler",
+        "enabled" to "etkin", "disabled" to "devre_dışı", "version" to "sürüm", "count" to "sayı",
+        "total" to "toplam", "items" to "öğeler", "stations" to "istasyonlar", "name" to "ad",
+        "url" to "adres", "kind" to "tür", "theme" to "tema", "palette" to "palet", "lang" to "dil"
+    )
+    val localized = labels.fold(value) { text, (from, to) -> text.replace("\"$from\"", "\"$to\"") }
+        .replace("\"ok\"", "\"hazır\"")
+    Text(localized.take(6000), color = AtlasColors.TextSecondary, fontSize = 10.sp)
     Spacer(Modifier.height(4.dp))
 }
 

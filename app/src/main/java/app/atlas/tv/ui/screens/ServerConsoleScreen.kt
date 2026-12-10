@@ -79,12 +79,12 @@ fun ServerConsoleScreen(onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize().background(AtlasColors.Background)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TvPillButton(text = "Geri", icon = Icons.Default.ArrowBack, primary = false, onClick = onBack)
-            Text("Atlas Server", color = AtlasColors.TextPrimary, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            Text("Atlas Sunucu Arayüzü", color = AtlasColors.TextPrimary, fontSize = 18.sp, modifier = Modifier.weight(1f))
             TvPillButton(text = "Yenile", icon = Icons.Default.Refresh, primary = false, onClick = {
                 loading = true
                 pageError = null
@@ -179,21 +179,21 @@ fun ServerConsoleScreen(onBack: () -> Unit) {
                 pendingSslTrust = null
                 pendingSslMessage = null
             },
-            title = { Text("Trust self-signed server certificate?") },
-            text = { Text("Only continue if this is your Atlas Server and you can verify its certificate fingerprint through a trusted channel. An unverified certificate can expose credentials and traffic.\n\n${pendingSslMessage.orEmpty()}") },
+            title = { Text("Kendinden imzalı sunucu sertifikasına güvenilsin mi?") },
+            text = { Text("Yalnızca bu sunucunun size ait olduğunu ve sertifika parmak izini güvenilir bir yoldan doğruladığınızı biliyorsanız devam edin. Doğrulanmamış sertifika kimlik bilgilerinizi ve trafiğinizi açığa çıkarabilir.\n\n${pendingSslMessage.orEmpty()}") },
             confirmButton = {
                 TextButton(onClick = {
                     pendingSslTrust?.proceed()
                     pendingSslTrust = null
                     pendingSslMessage = null
-                }) { Text("Trust for this session") }
+                }) { Text("Bu oturum için güven") }
             },
             dismissButton = {
                 TextButton(onClick = {
                     pendingSslTrust?.cancel()
                     pendingSslTrust = null
                     pendingSslMessage = null
-                }) { Text("Cancel") }
+                }) { Text("İptal") }
             }
         )
     }
