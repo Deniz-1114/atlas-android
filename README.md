@@ -20,7 +20,7 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
   - The client no longer embeds or starts a local Go server. Existing installations migrate to their saved external server URL.
   - Optional server **Admin API Token** is saved with the server connection, sent only to that server as `X-Atlas-Token`, and synchronized into the in-app server console so admin-only operations work there too. Basic Auth remains independently supported.
   - **Local App Data:** VOD watchlist, viewing history, named collections, playback preferences, and EPG reminders. Create collections in **Library** and add titles from their detail pages. Settings can export/import a JSON backup; server credentials, offline-download records, and local subtitle document URIs are intentionally excluded.
-  - **External Server Mode:** Point Atlas to a dedicated home server (e.g. `http://debian:8085`, a LAN IP, or a Tailscale address) with automatic LAN/Tailscale server discovery and a built-in connection tester.
+  - **External Server Mode:** Point Atlas to a dedicated home server (e.g. `http://127.0.0.1:8085`, a LAN IP, or a Tailscale address) with automatic LAN/Tailscale server discovery and a built-in connection tester.
   - **Update Checker:** Check for the latest GitHub Release directly from **Settings**.
 - **Movies, Series & Anime Discovery**
   - Curated TMDB Home carousels (Trending, Popular Movies/Series/Anime, Top Rated) with paginated **See All (`Tümünü Gör`)** and server-side **Genre Discovery**.

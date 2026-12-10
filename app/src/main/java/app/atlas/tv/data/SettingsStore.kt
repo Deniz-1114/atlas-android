@@ -35,7 +35,7 @@ enum class ServerMode {
 
 data class AtlasSettings(
     val serverMode: ServerMode = ServerMode.EXTERNAL,
-    val externalUrl: String = "http://debian:8085",
+    val externalUrl: String = "http://127.0.0.1:8085",
     val bindLan: Boolean = false,
     val localPort: Int = 8085,
     val lanUsername: String = "",
@@ -47,7 +47,7 @@ data class AtlasSettings(
     val colorPalette: String = "coral"
 ) {
     val activeBaseUrl: String
-        get() = externalUrl.trim().trimEnd('/').ifEmpty { "http://debian:8085" }
+        get() = externalUrl.trim().trimEnd('/').ifEmpty { "http://127.0.0.1:8085" }
 
     val hasValidLanCredentials: Boolean
         get() = isValidLanCredentials(lanUsername, lanPassword)
@@ -113,7 +113,7 @@ class SettingsStore(private val context: Context) {
         val mode = ServerMode.EXTERNAL
         AtlasSettings(
             serverMode = mode,
-            externalUrl = prefs[KEY_EXTERNAL_URL] ?: "http://debian:8085",
+            externalUrl = prefs[KEY_EXTERNAL_URL] ?: "http://127.0.0.1:8085",
             bindLan = prefs[KEY_BIND_LAN] ?: false,
             localPort = (prefs[KEY_LOCAL_PORT] ?: 8085).coerceIn(1024, 65535),
             lanUsername = prefs[KEY_LAN_USERNAME].orEmpty(),
@@ -1006,7 +1006,7 @@ class SettingsStore(private val context: Context) {
 
     private fun normalizeUrl(raw: String): String {
         var u = raw.trim().trimEnd('/')
-        if (u.isEmpty()) return "http://debian:8085"
+        if (u.isEmpty()) return "http://127.0.0.1:8085"
         if (!u.startsWith("http://") && !u.startsWith("https://")) {
             u = "http://$u"
         }

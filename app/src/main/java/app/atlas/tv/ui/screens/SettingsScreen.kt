@@ -552,7 +552,7 @@ fun SettingsScreen(
                         readOnly = externalAddressFieldActivation.readOnly,
                         onValueChange = { externalInput = it },
                         label = { Text("Sunucu Adresi") },
-                        placeholder = { Text("http://debian:8085") },
+                        placeholder = { Text("http://127.0.0.1:8085") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = {
@@ -649,23 +649,6 @@ fun SettingsScreen(
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            "http://debian:8085",
-                            "http://192.168.0.237:8085",
-                            "http://100.87.104.11:8085"
-                        ).forEach { preset ->
-                            TvChip(
-                                label = preset.removePrefix("http://"),
-                                selected = externalInput.trim().equals(preset, ignoreCase = true),
-                                onClick = { externalInput = preset }
-                            )
-                        }
-                    }
-
                     if (discoveringServers) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
