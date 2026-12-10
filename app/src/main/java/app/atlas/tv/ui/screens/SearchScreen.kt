@@ -64,7 +64,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
-import app.atlas.tv.data.ProfileProtection
 import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.ui.components.AtlasStateMessage
 import app.atlas.tv.ui.components.MediaCard
@@ -91,7 +90,6 @@ fun SearchScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
 
     val recentSearches by app.settings.recentSearchesFlow.collectAsState(initial = emptyList())
-    val profileProtection by app.settings.activeProfileProtectionFlow.collectAsState(initial = ProfileProtection())
 
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf("all") }
@@ -112,11 +110,10 @@ fun SearchScreen(
         trendingPreview = runCatching { app.repository.getHome().trending }.getOrDefault(emptyList())
     }
 
-    val displayedItems = remember(query, results, trendingPreview, typeFilter, onlyPlayable, sourceAvailability, profileProtection.adultContentAllowed) {
+    val displayedItems = remember(query, results, trendingPreview, typeFilter, onlyPlayable, sourceAvailability) {
         val source = if (query.trim().length >= 2) results else trendingPreview
-        val allowed = if (profileProtection.adultContentAllowed) source else source.filterNot { it.isAdult == true }
-        val typed = if (typeFilter == "all") allowed
-        else allowed.filter { it.type.equals(typeFilter, ignoreCase = true) }
+        val typed = if (typeFilter == "all") source
+        else source.filter { it.type.equals(typeFilter, ignoreCase = true) }
         if (onlyPlayable && query.trim().length >= 2) typed.filter { sourceAvailability["${it.type}:${it.id}"] == true } else typed
     }
 

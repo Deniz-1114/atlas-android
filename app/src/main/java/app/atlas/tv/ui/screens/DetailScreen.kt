@@ -77,7 +77,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
-import app.atlas.tv.data.ProfileProtection
 import app.atlas.tv.data.CastMember
 import app.atlas.tv.data.DiscoveredSource
 import app.atlas.tv.data.MediaItemSummary
@@ -118,7 +117,6 @@ fun DetailScreen(
     val continueWatching by app.settings.continueWatchingFlow.collectAsState(initial = emptyList())
     val watchlist by app.settings.watchlistFlow.collectAsState(initial = emptyList())
     val collections by app.settings.collectionsFlow.collectAsState(initial = emptyList())
-    val profileProtection by app.settings.activeProfileProtectionFlow.collectAsState(initial = ProfileProtection())
 
     var details by remember { mutableStateOf<TMDBFullDetails?>(null) }
     var showCollectionPicker by remember { mutableStateOf(false) }
@@ -144,7 +142,7 @@ fun DetailScreen(
         }
     }
 
-    LaunchedEffect(mediaType, tmdbId, profileProtection.adultContentAllowed, profileProtection.maximumAge, profileProtection.allowUnrated, profileProtection.enabled) {
+    LaunchedEffect(mediaType, tmdbId) {
         loading = true
         details = null
         errorMsg = null
@@ -152,12 +150,6 @@ fun DetailScreen(
         selectedSource = null
         try {
             val det = app.repository.getDetails(mediaType, tmdbId)
-            if ((det.isAdult == true && !profileProtection.adultContentAllowed) || !profileProtection.allowsRating(det.contentRating)) {
-                details = null
-                errorMsg = "Bu içerik, profilin yaş derecelendirmesi veya derecelendirilmemiş içerik politikası tarafından kısıtlanmıştır. Ayarları değiştirmek için profil PIN'i gerekir."
-                loading = false
-                return@LaunchedEffect
-            }
             details = det
             episodes = det.episodes
             if (det.seasons.isNotEmpty()) {

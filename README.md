@@ -11,15 +11,15 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
 - **Soft Sunrise Design & Universal Phone / Google TV UI**
   - Midnight-navy & Soft Sunrise palette with touch-optimized bottom navigation on Android phones/tablets and a D-pad-friendly side navigation rail with focus highlights on **Chromecast with Google TV** / Android TV.
   - Built-in **Voice Search**, **Recent Searches**, and **Trending** discovery on both TV remotes and phones.
-  - **Local User Profiles**: Create and switch profiles with separate *Continue Watching*, *Favorite Live Channels*, watchlists, history, collections, and playback preferences. Optional 4–12 digit PIN protection guards profile switching; protected profiles can select a maximum age rating and choose whether unrated titles are allowed. TMDB US certifications are checked on title detail pages; catalog entries without certification metadata cannot be guaranteed to be filtered. Profiles remain local: export a JSON backup on one device and use **Cihazlar Arası Birleştir** on another for a manual merge (favorites/history are unioned and the furthest resume position wins), not automatic cloud sync.
+  - **Local Playback & Library State**: Watch history, continue-watching positions, favorites, collections, and playback preferences are stored locally on the device and included in manual app backups; there is no cloud sync.
   - **Home Personalization**: Reorder or hide discovery carousels and browse by genre. Search can optionally verify that results have playable sources.
-  - **Cleaner Navigation**: Settings are grouped into Profile, Playback, Data, and Server sections. Search and Library filters use compact horizontal rows; Library sorting is in a menu.
+  - **Cleaner Navigation**: Settings are grouped into Playback, Appearance, Data, and Server sections. The main navigation includes a dedicated **Radyo** player.
 - **Standalone Server Client (Settings)**
   - Connect to the separate [Atlas Server for Android](https://github.com/Deniz-1114/atlas-server-android) over Wi-Fi, Ethernet, or Tailscale. Configure the server URL and optional Basic Auth credentials, test connectivity, or discover servers on the network.
-  - **Native Server Tools** expose the connected server APIs for health, live-stream checks/reload, EPG refresh/status, custom M3U URLs, radio station CRUD, managed media upload/delete, and server backup/restore. A separate embedded server console remains available for advanced controls not represented natively. Supports saved Basic Auth/admin-token credentials and TV remote navigation.
+  - **Native Server Tools** expose the connected server APIs for health, live-stream checks/reload, EPG refresh/status, custom M3U URLs, radio station management, managed media upload/delete, and server backup/restore. The dedicated **Radyo** tab plays enabled stations through Media3. A separate embedded server console remains available for advanced controls not represented natively. Supports saved Basic Auth/admin-token credentials and TV remote navigation.
   - The client no longer embeds or starts a local Go server. Existing installations migrate to their saved external server URL.
   - Optional server **Admin API Token** is saved with the server connection, sent only to that server as `X-Atlas-Token`, and synchronized into the in-app server console so admin-only operations work there too. Basic Auth remains independently supported.
-  - **Profile Data:** Per-profile VOD watchlist, viewing history, named VOD collections, playback preferences, and EPG reminders. Create collections in **Library** and add titles from their detail pages. Settings can export/import a JSON backup; LAN credentials, parental-control settings, offline-download records, and local subtitle document URIs are intentionally excluded. Restored profiles must reselect any local subtitle files and set PIN protection again if desired.
+  - **Local App Data:** VOD watchlist, viewing history, named collections, playback preferences, and EPG reminders. Create collections in **Library** and add titles from their detail pages. Settings can export/import a JSON backup; server credentials, offline-download records, and local subtitle document URIs are intentionally excluded.
   - **External Server Mode:** Point Atlas to a dedicated home server (e.g. `http://debian:8085`, a LAN IP, or a Tailscale address) with automatic LAN/Tailscale server discovery and a built-in connection tester.
   - **Update Checker:** Check for the latest GitHub Release directly from **Settings**.
 - **Movies, Series & Anime Discovery**
@@ -32,11 +32,11 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
   - Automatic Live TV reconnect and source fallback on stream errors.
 - **Media3 ExoPlayer**
   - Hardware-accelerated HLS & MP4/MKV playback, plus offline local playback on phones/tablets.
-  - **Skip Intro (`+85s`)** on series & anime episodes, configurable **Auto-Next Episode** with season-boundary progression, **Aspect Ratio / Zoom** (`Sığdır` / `Doldur` / `16:9`), and profile-saved **Playback Speed** (`0.75x`–`2.0x`) and subtitle language.
-  - Per-profile subtitle appearance controls for text scale, background treatment, vertical position, foreground color, and edge treatment (none, drop shadow, or outline).
-  - Source reliability is updated from playback successes/failures as well as optional manual feedback, stored per profile, and used to rank source choices (live sources still prefer currently available streams). The player displays retry/fallback status and the selected fallback source.
+  - **Skip Intro (`+85s`)** on series & anime episodes, configurable **Auto-Next Episode** with season-boundary progression, **Aspect Ratio / Zoom** (`Sığdır` / `Doldur` / `16:9`), and locally saved **Playback Speed** (`0.75x`–`2.0x`) and subtitle language.
+  - Subtitle appearance controls for text scale, background treatment, vertical position, foreground color, and edge treatment (none, drop shadow, or outline).
+  - Source reliability is updated from playback successes/failures as well as optional manual feedback, stored locally, and used to rank source choices (live sources still prefer currently available streams). The player displays retry/fallback status and the selected fallback source.
   - **Picture-in-Picture (PiP)** support on Android phones and tablets.
-  - In-player **Source / Mirror & Audio Track Switcher**, embedded/external **Turkish / English Subtitle** support, and per-profile local `.srt` / `.vtt` subtitle file selection. You can replace or remove a selected local subtitle from the player.
+  - In-player **Source / Mirror & Audio Track Switcher**, embedded/external **Turkish / English Subtitle** support, and local `.srt` / `.vtt` subtitle file selection. You can replace or remove a selected local subtitle from the player.
 - **Accessibility & Clear States**: Icon-only controls and media cards expose descriptive labels, while Home, Search, Library, and Live TV use consistent empty/error messaging with relevant actions where available.
 
 ---

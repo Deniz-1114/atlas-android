@@ -19,16 +19,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,22 +42,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.atlas.tv.AtlasApp
 import app.atlas.tv.R
-import app.atlas.tv.data.ProfileProtection
 import app.atlas.tv.data.AtlasSettings
 import app.atlas.tv.data.MediaItemSummary
 import app.atlas.tv.data.PlaybackArgs
 import app.atlas.tv.data.TMDBHomeResponse
-import app.atlas.tv.data.UserProfile
 import app.atlas.tv.ui.components.AtlasStateMessage
 import app.atlas.tv.ui.components.ContinueWatchingCarousel
 import app.atlas.tv.ui.components.HeroBanner
 import app.atlas.tv.ui.components.MediaCarousel
 import app.atlas.tv.ui.components.TvChip
-import app.atlas.tv.ui.components.TvDialogOptionRow
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
-import app.atlas.tv.ui.components.rememberTvTextFieldActivation
-import app.atlas.tv.ui.components.tvTextFieldFocusExit
 import app.atlas.tv.ui.theme.AtlasColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -105,11 +93,7 @@ fun HomeScreen(
     val settings by app.settings.settingsFlow.collectAsState(initial = AtlasSettings())
     val continueWatching by app.settings.continueWatchingFlow.collectAsState(initial = emptyList())
     val watchlist by app.settings.watchlistFlow.collectAsState(initial = emptyList())
-    val profiles by app.settings.profilesFlow.collectAsState(initial = listOf(UserProfile()))
-    val activeProfileId by app.settings.activeProfileIdFlow.collectAsState(initial = "default")
-    val profileProtection by app.settings.activeProfileProtectionFlow.collectAsState(initial = ProfileProtection())
     val homeSectionOrder by app.settings.homeSectionOrderFlow.collectAsState(initial = listOf("library", "trending", "popular_movies", "popular_series", "popular_anime", "top_movies", "top_series"))
-    val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.first()
     val scope = rememberCoroutineScope()
 
     var homeData by remember { mutableStateOf<TMDBHomeResponse?>(null) }
@@ -117,14 +101,7 @@ fun HomeScreen(
     var selectedGenre by remember { mutableStateOf("Tümü") }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
-    var showProfileDialog by remember { mutableStateOf(false) }
-    var profileSwitchTarget by remember { mutableStateOf<UserProfile?>(null) }
-    var profileSwitchPin by remember { mutableStateOf("") }
-    var profileSwitchError by remember { mutableStateOf<String?>(null) }
-    var newProfileName by remember { mutableStateOf("") }
     val heroPlayFocus = remember { FocusRequester() }
-    val profileNameActivation = rememberTvTextFieldActivation(isTv)
-    val profilePinActivation = rememberTvTextFieldActivation(isTv)
 
     suspend fun loadData(withStartupRetry: Boolean) {
         loading = true
@@ -203,13 +180,6 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TvPillButton(
-                    text = activeProfile.name.take(14) + (if (activeProfile.name.length > 14) "…" else ""),
-                    icon = Icons.Default.Person,
-                    primary = false,
-                    onClick = { showProfileDialog = true },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                )
                 TvIconButton(
                     icon = Icons.Default.Refresh,
                     contentDescription = "Yenile",
@@ -240,17 +210,7 @@ fun HomeScreen(
             )
         } else {
             val sourceData = homeData ?: return
-            val data = remember(sourceData, profileProtection.adultContentAllowed) {
-                if (profileProtection.adultContentAllowed) sourceData else sourceData.copy(
-                    hero = sourceData.hero?.takeUnless { it.isAdult == true },
-                    trending = sourceData.trending.filterNot { it.isAdult == true },
-                    popularMovies = sourceData.popularMovies.filterNot { it.isAdult == true },
-                    popularSeries = sourceData.popularSeries.filterNot { it.isAdult == true },
-                    popularAnime = sourceData.popularAnime.filterNot { it.isAdult == true },
-                    topRatedMovies = sourceData.topRatedMovies.filterNot { it.isAdult == true },
-                    topRatedSeries = sourceData.topRatedSeries.filterNot { it.isAdult == true }
-                )
-            }
+            val data = sourceData
             val allUnique = remember(data) {
                 (data.trending + data.popularMovies + data.popularSeries + data.popularAnime + data.topRatedMovies + data.topRatedSeries)
                     .distinctBy { "${it.type}:${it.id}" }
@@ -437,112 +397,5 @@ fun HomeScreen(
         }
     }
 
-    if (showProfileDialog) {
-        AlertDialog(
-            onDismissRequest = { showProfileDialog = false },
-            containerColor = AtlasColors.Surface,
-            title = { Text("Profil Seç", color = AtlasColors.TextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    profiles.forEach { prof ->
-                        TvDialogOptionRow(
-                            text = prof.name,
-                            selected = prof.id == activeProfile.id,
-                            onClick = {
-                                scope.launch {
-                                    if (app.settings.profileSwitchRequiresPin(prof.id)) {
-                                        profileSwitchTarget = prof
-                                        profileSwitchPin = ""
-                                        profileSwitchError = null
-                                    } else {
-                                        app.settings.selectProfile(prof.id)
-                                        showProfileDialog = false
-                                    }
-                                }
-                            }
-                        )
-                    }
-                    if (profiles.size < 6) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        OutlinedTextField(
-                            value = newProfileName,
-                            readOnly = profileNameActivation.readOnly,
-                            onValueChange = { newProfileName = it },
-                            label = { Text("Yeni Profil Adı") },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = AtlasColors.Accent,
-                                unfocusedBorderColor = AtlasColors.CardBorder,
-                                focusedTextColor = AtlasColors.TextPrimary,
-                                unfocusedTextColor = AtlasColors.TextPrimary
-                            ),
-                            modifier = Modifier.fillMaxWidth().then(profileNameActivation.modifier).tvTextFieldFocusExit(isTv)
-                        )
-                        TvPillButton(
-                            text = "Profil Oluştur",
-                            primary = true,
-                            enabled = newProfileName.trim().isNotEmpty(),
-                            onClick = {
-                                val name = newProfileName.trim()
-                                if (name.isNotEmpty()) {
-                                    scope.launch {
-                                        app.settings.addProfile(name)
-                                        newProfileName = ""
-                                        showProfileDialog = false
-                                    }
-                                }
-                            }
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TvPillButton(text = "Kapat", onClick = { showProfileDialog = false })
-            }
-        )
-    }
 
-    profileSwitchTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { profileSwitchTarget = null },
-            containerColor = AtlasColors.Surface,
-            title = { Text("PIN ile profil değiştir", color = AtlasColors.TextPrimary) },
-            text = {
-                Column {
-                    Text("${target.name} profiline geçmek için geçerli profil PIN'ini girin.", color = AtlasColors.TextSecondary)
-                    if (profileSwitchError != null) Text(profileSwitchError.orEmpty(), color = AtlasColors.Error)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = profileSwitchPin,
-                        readOnly = profilePinActivation.readOnly,
-                        onValueChange = { profileSwitchPin = it.filter(Char::isDigit).take(12) },
-                        label = { Text("PIN") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        singleLine = true,
-                        modifier = Modifier.then(profilePinActivation.modifier).tvTextFieldFocusExit(isTv)
-                    )
-                }
-            },
-            confirmButton = {
-                TvPillButton(
-                    text = "Değiştir",
-                    enabled = profileSwitchPin.length >= 4,
-                    primary = true,
-                    onClick = {
-                        scope.launch {
-                            runCatching { app.settings.selectProfile(target.id, profileSwitchPin) }
-                                .onSuccess {
-                                    profileSwitchTarget = null
-                                    showProfileDialog = false
-                                    profileSwitchPin = ""
-                                }
-                                .onFailure { profileSwitchError = "PIN yanlış. Tekrar deneyin." }
-                        }
-                    }
-                )
-            },
-            dismissButton = { TvPillButton(text = "İptal", onClick = { profileSwitchTarget = null }) }
-        )
-    }
 }
