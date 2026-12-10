@@ -283,17 +283,6 @@ class AtlasRepository(private val settings: SettingsStore) {
                 }
             }
         }
-        listOf(
-            "http://debian:$localPort",
-            "http://debian.local:$localPort",
-            "http://anthology:$localPort",
-            "http://anthology.local:$localPort",
-            "http://atlas:$localPort",
-            "http://atlas.local:$localPort",
-            "http://192.168.0.237:$localPort",
-            "http://100.87.104.11:$localPort"
-        ).forEach { quickCandidates.add(it) }
-
         val found = LinkedHashMap<String, DiscoveredServer>()
         val sem = Semaphore(48)
 

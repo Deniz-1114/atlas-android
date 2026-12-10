@@ -378,6 +378,8 @@ fun LiveTvScreen(
             }
         }
 
+        Spacer(modifier = Modifier.height(16.dp))
+
         if (loading && channels.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = AtlasColors.Accent)
