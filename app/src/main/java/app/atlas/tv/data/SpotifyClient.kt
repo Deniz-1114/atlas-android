@@ -133,9 +133,12 @@ object SpotifyClient {
                     val name = track.optString("name")
                     if (name.isBlank()) continue
                     val artists = track.optJSONArray("artists")
-                    val artist = buildList {
-                        if (artists != null) for (j in 0 until artists.length()) artists.optJSONObject(j)?.optString("name")?.takeIf(String::isNotBlank)?.let(::add)
-                    }.joinToString(", ")
+                    val artistNames = mutableListOf<String>()
+                    if (artists != null) for (j in 0 until artists.length()) {
+                        val artistName = artists.optJSONObject(j)?.optString("name").orEmpty()
+                        if (artistName.isNotBlank()) artistNames += artistName
+                    }
+                    val artist = artistNames.joinToString(", ")
                     val album = track.optJSONObject("album")
                     val images = album?.optJSONArray("images")
                     add(SpotifyPlaylistTrack(id, name, artist, images?.optJSONObject(0)?.optString("url").orEmpty(), track.optLong("duration_ms")))
