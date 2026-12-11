@@ -1,0 +1,358 @@
+package app.atlas.tv.ui.screens
+
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import app.atlas.tv.AtlasApp
+import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.theme.AtlasColors
+import app.atlas.tv.ui.theme.AtlasShapes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+
+private data class MusicTrack(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val durationSeconds: Int,
+    val streamUrl: String,
+    val thumbnail: String = ""
+)
+
+private data class MusicRadioStation(val id: String, val name: String, val genre: String, val country: String, val url: String)
+private enum class MusicSection(val label: String) { YOUTUBE("YouTube"), RADIO("Radyo"), FAVORITES("Favoriler") }
+
+private fun parseTracks(raw: String): List<MusicTrack> {
+    val array = JSONObject(raw).optJSONArray("results") ?: return emptyList()
+    return buildList {
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val id = item.optString("video_id")
+            if (id.isBlank()) continue
+            add(MusicTrack(id, item.optString("title", "İsimsiz parça"), item.optString("author"), item.optInt("duration_seconds"), item.optString("stream_url"), item.optString("thumbnail")))
+        }
+    }
+}
+
+private fun parseStoredTracks(raw: String): List<MusicTrack> = runCatching {
+    val array = JSONArray(raw)
+    buildList {
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val id = item.optString("id")
+            if (id.isNotBlank()) add(MusicTrack(id, item.optString("title"), item.optString("artist"), item.optInt("duration"), item.optString("stream"), item.optString("thumbnail")))
+        }
+    }
+}.getOrDefault(emptyList())
+
+private fun encodeTracks(tracks: Collection<MusicTrack>): String = JSONArray().apply {
+    tracks.forEach { track ->
+        put(JSONObject().put("id", track.id).put("title", track.title).put("artist", track.artist)
+            .put("duration", track.durationSeconds).put("stream", track.streamUrl).put("thumbnail", track.thumbnail))
+    }
+}.toString()
+
+private fun parseMusicStations(raw: String): List<MusicRadioStation> {
+    val array = JSONObject(raw).optJSONArray("stations") ?: return emptyList()
+    return buildList {
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val id = item.optString("id")
+            if (id.isNotBlank() && item.optBoolean("enabled", true) && item.optString("url").isNotBlank()) {
+                add(MusicRadioStation(id, item.optString("name", "İsimsiz istasyon"), item.optString("genre"), item.optString("country"), item.optString("url")))
+            }
+        }
+    }
+}
+
+@Composable
+fun MusicScreen(isTv: Boolean = false) {
+    val app = AtlasApp.instance
+    val context = LocalContext.current
+    val player = remember(context) {
+        val dataSourceFactory = OkHttpDataSource.Factory(app.repository.httpClient)
+        ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory)).build()
+    }
+    val scope = rememberCoroutineScope()
+    val prefs = remember(context) { context.getSharedPreferences("music_preferences", android.content.Context.MODE_PRIVATE) }
+    var section by remember { mutableStateOf(MusicSection.YOUTUBE) }
+    var query by remember { mutableStateOf("") }
+    var tracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
+    var stations by remember { mutableStateOf<List<MusicRadioStation>>(emptyList()) }
+    var savedTracks by remember { mutableStateOf(parseStoredTracks(prefs.getString("saved_tracks", "[]").orEmpty()).associateBy { it.id }) }
+    var favorites by remember { mutableStateOf(prefs.getStringSet("track_favorites", emptySet()).orEmpty().toSet()) }
+    var recent by remember { mutableStateOf(prefs.getString("recent_tracks", "").orEmpty().split('\n').filter(String::isNotBlank).distinct().take(20)) }
+    var selected by remember { mutableStateOf<MusicTrack?>(null) }
+    var selectedStation by remember { mutableStateOf<MusicRadioStation?>(null) }
+    var playing by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun searchMusic(term: String = query, recommendation: Boolean = false) {
+        val clean = term.trim()
+        if (clean.isBlank()) return
+        scope.launch {
+            loading = true
+            error = null
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    parseTracks(app.repository.serverApiRequest("api/music/search?q=${Uri.encode(clean)}&limit=20"))
+                }
+            }.onSuccess { result ->
+                tracks = result
+                if (!recommendation) query = clean
+            }.onFailure { error = "Müzik aranamadı: ${it.message ?: "bağlantı hatası"}" }
+            loading = false
+        }
+    }
+
+    fun loadRadio() {
+        scope.launch {
+            loading = true
+            error = null
+            runCatching { withContext(Dispatchers.IO) { parseMusicStations(app.repository.serverApiRequest("api/radio")) } }
+                .onSuccess { stations = it }
+                .onFailure { error = "Radyo istasyonları yüklenemedi: ${it.message ?: "bağlantı hatası"}" }
+            loading = false
+        }
+    }
+
+    fun toggleFavorite(track: MusicTrack) {
+        val next = favorites.toMutableSet().apply { if (!add(track.id)) remove(track.id) }.toSet()
+        favorites = next
+        savedTracks = (savedTracks + (track.id to track))
+        prefs.edit().putStringSet("track_favorites", next).putString("saved_tracks", encodeTracks(savedTracks.values)).apply()
+    }
+
+    fun playTrack(track: MusicTrack) {
+        if (track.streamUrl.isBlank()) { error = "Bu parça için yayın adresi bulunamadı."; return }
+        error = null
+        selected = track
+        selectedStation = null
+        val next = (listOf(track.id) + recent.filterNot { it == track.id }).take(20)
+        recent = next
+        savedTracks = savedTracks + (track.id to track)
+        prefs.edit().putString("recent_tracks", next.joinToString("\n")).putString("saved_tracks", encodeTracks(savedTracks.values)).apply()
+        player.setMediaItem(MediaItem.fromUri(Uri.parse(track.streamUrl)))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    fun playStation(station: MusicRadioStation) {
+        selectedStation = station
+        selected = null
+        error = null
+        player.setMediaItem(MediaItem.fromUri(Uri.parse(station.url)))
+        player.prepare()
+        player.playWhenReady = true
+    }
+
+    LaunchedEffect(Unit) {
+        loadRadio()
+        val lastTrack = recent.firstOrNull()?.let(savedTracks::get)
+        val seed = lastTrack?.let { it.artist.ifBlank { it.title } }
+        if (!seed.isNullOrBlank()) searchMusic(seed, recommendation = true)
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onPlayerError(playbackException: PlaybackException) { error = "Yayın başlatılamadı: ${playbackException.message ?: "akış hatası"}" }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener); player.release() }
+    }
+
+    val visibleTracks = when (section) {
+        MusicSection.FAVORITES -> favorites.mapNotNull { savedTracks[it] }.filter {
+            query.isBlank() || it.title.contains(query, ignoreCase = true) || it.artist.contains(query, ignoreCase = true)
+        }
+        else -> tracks
+    }
+    val personalized = section == MusicSection.YOUTUBE && query.isBlank()
+
+    Column(
+        Modifier.fillMaxSize().background(AtlasColors.Background).padding(horizontal = if (isTv) 26.dp else 18.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Default.MusicNote, contentDescription = null, tint = AtlasColors.Accent)
+            Column(Modifier.weight(1f)) {
+                Text("Müzik", color = AtlasColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("YouTube müzikleri ve internet radyosu tek yerde", color = AtlasColors.TextSecondary, fontSize = 13.sp)
+            }
+            if (loading) CircularProgressIndicator(color = AtlasColors.Accent)
+            TvPillButton(text = "Yenile", icon = Icons.Default.Refresh, onClick = {
+                if (section == MusicSection.RADIO) loadRadio()
+                else if (query.isNotBlank()) searchMusic()
+                else recent.firstOrNull()?.let(savedTracks::get)?.let { track -> searchMusic(track.artist.ifBlank { track.title }, recommendation = true) }
+            })
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MusicSection.entries.forEach { item ->
+                TvPillButton(
+                    text = when (item) { MusicSection.FAVORITES -> "Favoriler (${favorites.size})"; else -> item.label },
+                    icon = when (item) { MusicSection.YOUTUBE -> Icons.Default.MusicNote; MusicSection.RADIO -> Icons.Default.Radio; MusicSection.FAVORITES -> Icons.Default.Favorite },
+                    primary = section == item,
+                    onClick = { section = item; error = null; if (item == MusicSection.RADIO && stations.isEmpty()) loadRadio() }
+                )
+            }
+        }
+        if (section != MusicSection.RADIO) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f), singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { searchMusic() }),
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Ara") },
+                    placeholder = { Text("Şarkı, sanatçı veya albüm ara") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = AtlasColors.TextPrimary, unfocusedTextColor = AtlasColors.TextPrimary,
+                        focusedBorderColor = AtlasColors.Accent, unfocusedBorderColor = AtlasColors.CardBorder,
+                        focusedLeadingIconColor = AtlasColors.Accent, unfocusedLeadingIconColor = AtlasColors.TextSecondary,
+                        focusedPlaceholderColor = AtlasColors.TextSecondary, unfocusedPlaceholderColor = AtlasColors.TextSecondary,
+                        cursorColor = AtlasColors.Accent
+                    ), shape = AtlasShapes.Card
+                )
+                TvPillButton(text = "Ara", icon = Icons.Default.Search, primary = true, onClick = { searchMusic() })
+            }
+        }
+        error?.let { Text(it, color = AtlasColors.Error, fontSize = 13.sp) }
+        selected?.let { track ->
+            Surface(shape = AtlasShapes.Card, color = AtlasColors.Surface, border = BorderStroke(1.dp, AtlasColors.CardBorder)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvPillButton(text = if (playing) "Duraklat" else "Oynat", icon = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, primary = true,
+                        onClick = { if (player.isPlaying) player.pause() else { player.playWhenReady = true; player.play() } })
+                    Column(Modifier.weight(1f)) {
+                        Text("Şimdi çalıyor", color = AtlasColors.Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(track.title, color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text(track.artist, color = AtlasColors.TextSecondary, fontSize = 12.sp, maxLines = 1)
+                    }
+                    IconButton(onClick = { toggleFavorite(track) }) {
+                        Icon(if (track.id in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = "Favori", tint = AtlasColors.Accent)
+                    }
+                }
+            }
+        }
+        selectedStation?.let { station ->
+            Surface(shape = AtlasShapes.Card, color = AtlasColors.Surface, border = BorderStroke(1.dp, AtlasColors.CardBorder)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TvPillButton(text = if (playing) "Duraklat" else "Oynat", icon = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, primary = true,
+                        onClick = { if (player.isPlaying) player.pause() else { player.playWhenReady = true; player.play() } })
+                    Column(Modifier.weight(1f)) {
+                        Text("Canlı radyo", color = AtlasColors.Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(station.name, color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold)
+                        Text(listOf(station.genre, station.country).filter(String::isNotBlank).joinToString(" • "), color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        if (personalized) {
+            val latest = recent.firstOrNull()
+            Surface(shape = AtlasShapes.Card, color = AtlasColors.SurfaceVariant, border = BorderStroke(1.dp, AtlasColors.CardBorder)) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (latest == null) "Keşfet" else "Dinleme geçmişine göre", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (latest == null) "Bir şarkı veya sanatçı arayın; dinledikçe önerileriniz kişiselleşir."
+                        else "Son dinlediğiniz parçalarınıza benzer müzikleri bulmak için sanatçı veya şarkı adını arayın.",
+                        color = AtlasColors.TextSecondary, fontSize = 12.sp
+                    )
+                    if (latest != null) {
+                        val previousTrack = savedTracks[latest]
+                        if (previousTrack != null) TvPillButton(text = "${previousTrack.artist.ifBlank { previousTrack.title }} benzerleri", icon = Icons.Default.Search, onClick = { query = previousTrack.artist.ifBlank { previousTrack.title }; searchMusic() })
+                        else Text("Önerileri yenilemek için arama yapın.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Türkçe pop", "Lo-fi", "Jazz classics").forEach { suggestion ->
+                                TvPillButton(text = suggestion, onClick = { query = suggestion; searchMusic() })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val showStations = section == MusicSection.RADIO
+        if (rows.isEmpty() && !loading && error == null) {
+            Text(when {
+                showStations && stations.isEmpty() -> "Etkin radyo istasyonu bulunamadı. Sunucu ayarlarından istasyon ekleyebilirsiniz."
+                section == MusicSection.FAVORITES -> "Favori parçalarınız burada görünecek. YouTube sekmesinde bir parçanın yanındaki kalbe dokunun."
+                query.isNotBlank() -> "Sonuç bulunamadı. Başka sözcüklerle aramayı deneyin."
+                else -> "Arama yaparak müzik keşfetmeye başlayın."
+            }, color = AtlasColors.TextSecondary)
+        }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showStations) {
+                items(stations, key = { "radio-${it.id}" }) { station ->
+                    Surface(shape = AtlasShapes.Card, color = if (selectedStation?.id == station.id) AtlasColors.SurfaceVariant else AtlasColors.Surface,
+                        border = BorderStroke(1.dp, if (selectedStation?.id == station.id) AtlasColors.Accent else AtlasColors.CardBorder),
+                        modifier = Modifier.fillMaxWidth().clickable { playStation(station) }) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Default.Radio, contentDescription = null, tint = AtlasColors.Accent)
+                            Column(Modifier.weight(1f)) {
+                                Text(station.name, color = AtlasColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                                Text(listOf(station.genre, station.country).filter(String::isNotBlank).joinToString(" • ").ifBlank { "Canlı yayın" }, color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                            }
+                            if (selectedStation?.id == station.id && playing) Text("ÇALIYOR", color = AtlasColors.Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else {
+                items(visibleTracks, key = { "track-${it.id}" }) { track ->
+                    val isCurrent = selected?.id == track.id
+                    Surface(shape = AtlasShapes.Card, color = if (isCurrent) AtlasColors.SurfaceVariant else AtlasColors.Surface,
+                        border = BorderStroke(1.dp, if (isCurrent) AtlasColors.Accent else AtlasColors.CardBorder),
+                        modifier = Modifier.fillMaxWidth().clickable { playTrack(track) }) {
+                        Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(if (isCurrent && playing) Icons.Default.Pause else Icons.Default.MusicNote, contentDescription = null, tint = AtlasColors.Accent)
+                            Column(Modifier.weight(1f)) {
+                                Text(track.title, color = AtlasColors.TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                Text(buildString { append(track.artist.ifBlank { "YouTube" }); if (track.durationSeconds > 0) append(" • ${track.durationSeconds / 60}:${(track.durationSeconds % 60).toString().padStart(2, '0')}") }, color = AtlasColors.TextSecondary, fontSize = 12.sp, maxLines = 1)
+                            }
+                            IconButton(onClick = { toggleFavorite(track) }) {
+                                Icon(if (track.id in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = if (track.id in favorites) "Favorilerden çıkar" else "Favorilere ekle", tint = if (track.id in favorites) AtlasColors.Accent else AtlasColors.TextSecondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
