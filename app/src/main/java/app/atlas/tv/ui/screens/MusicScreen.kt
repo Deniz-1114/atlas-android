@@ -310,7 +310,8 @@ fun MusicScreen(isTv: Boolean = false) {
             }
         }
         val showStations = section == MusicSection.RADIO
-        if (rows.isEmpty() && !loading && error == null) {
+        val hasNoResults = if (showStations) stations.isEmpty() else visibleTracks.isEmpty()
+        if (hasNoResults && !loading && error == null) {
             Text(when {
                 showStations && stations.isEmpty() -> "Etkin radyo istasyonu bulunamadı. Sunucu ayarlarından istasyon ekleyebilirsiniz."
                 section == MusicSection.FAVORITES -> "Favori parçalarınız burada görünecek. YouTube sekmesinde bir parçanın yanındaki kalbe dokunun."
