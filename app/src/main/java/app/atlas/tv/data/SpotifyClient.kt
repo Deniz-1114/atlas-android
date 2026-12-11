@@ -5,6 +5,7 @@ import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import app.atlas.tv.AtlasApp
 import app.atlas.tv.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,7 +77,7 @@ object SpotifyClient {
             val request = Request.Builder().url(TOKEN_URL).post(body).build()
             val tokens = AtlasApp.instance.repository.httpClient.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
-                check(response.isSuccessful) { spotifyError(text, "Spotify authorization failed") }
+                check(response.isSuccessful) { spotifyError(text, "Spotify authorization failed", response.code) }
                 parseTokens(JSONObject(text), null)
             }
             saveTokens(context, tokens)
@@ -98,7 +99,7 @@ object SpotifyClient {
             .header("Authorization", "Bearer $token").get().build()
         AtlasApp.instance.repository.httpClient.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
-            check(response.isSuccessful) { spotifyError(text, "Could not load Spotify playlists") }
+            check(response.isSuccessful) { spotifyError(text, "Could not load Spotify playlists", response.code) }
             val items = JSONObject(text).optJSONArray("items") ?: return@use emptyList()
             buildList {
                 for (i in 0 until items.length()) {
@@ -124,7 +125,7 @@ object SpotifyClient {
             .header("Authorization", "Bearer $token").get().build()
         AtlasApp.instance.repository.httpClient.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
-            check(response.isSuccessful) { spotifyError(text, "Could not load playlist tracks") }
+            check(response.isSuccessful) { spotifyError(text, "Could not load playlist tracks", response.code) }
             val items = JSONObject(text).optJSONArray("items") ?: return@use emptyList()
             buildList {
                 for (i in 0 until items.length()) {
@@ -159,7 +160,7 @@ object SpotifyClient {
         val request = Request.Builder().url(TOKEN_URL).post(body).build()
         val updated = AtlasApp.instance.repository.httpClient.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
-            check(response.isSuccessful) { spotifyError(text, "Spotify session refresh failed") }
+            check(response.isSuccessful) { spotifyError(text, "Spotify session refresh failed", response.code) }
             parseTokens(JSONObject(text), current.refresh)
         }
         saveTokens(context, updated)
@@ -211,10 +212,17 @@ object SpotifyClient {
         return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
     }
 
-    private fun spotifyError(body: String, fallback: String): String = runCatching {
-        val root = JSONObject(body)
-        root.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
-            ?: root.optString("error_description").takeIf(String::isNotBlank)
-            ?: fallback
-    }.getOrDefault(fallback)
+    private fun spotifyError(body: String, fallback: String, httpCode: Int): String {
+        val detail = runCatching {
+            val root = JSONObject(body)
+            val error = root.opt("error")
+            when (error) {
+                is JSONObject -> error.optString("message").takeIf(String::isNotBlank)
+                    ?: error.optString("error_description").takeIf(String::isNotBlank)
+                is String -> error.takeIf(String::isNotBlank)
+                else -> null
+            } ?: root.optString("error_description").takeIf(String::isNotBlank)
+        }.getOrNull()
+        return "$fallback (HTTP $httpCode)${detail?.let { ": $it" } ?: ""}"
+    }
 }
