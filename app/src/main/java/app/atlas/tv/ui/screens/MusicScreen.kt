@@ -334,6 +334,10 @@ fun MusicScreen(isTv: Boolean = false) {
         selected?.let { track ->
             Surface(shape = AtlasShapes.Card, color = AtlasColors.Surface, border = BorderStroke(1.dp, AtlasColors.CardBorder)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (track.thumbnail.isNotBlank()) AsyncImage(
+                        model = track.thumbnail, contentDescription = "${track.title} albüm kapağı", contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp))
+                    )
                     TvPillButton(text = if (playing) "Duraklat" else "Oynat", icon = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, primary = true,
                         onClick = { if (player.isPlaying) player.pause() else { player.playWhenReady = true; player.play() } })
                     Column(Modifier.weight(1f)) {
