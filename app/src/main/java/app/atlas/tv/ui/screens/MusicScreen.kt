@@ -1,5 +1,6 @@
 package app.atlas.tv.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -16,18 +17,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,12 +51,16 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.atlas.tv.AtlasApp
+import app.atlas.tv.data.SpotifyClient
+import app.atlas.tv.data.SpotifyPlaylist
+import app.atlas.tv.data.SpotifyPlaylistTrack
 import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.theme.AtlasColors
 import app.atlas.tv.ui.theme.AtlasShapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -67,7 +77,7 @@ private data class MusicTrack(
 
 private data class MusicRadioStation(val id: String, val name: String, val genre: String, val country: String, val url: String)
 private data class RecommendationShelf(val title: String, val tracks: List<MusicTrack>)
-private enum class MusicSection(val label: String) { YOUTUBE("YouTube"), RADIO("Radyo"), FAVORITES("Favoriler") }
+private enum class MusicSection(val label: String) { YOUTUBE("YouTube"), SPOTIFY("Spotify"), RADIO("Radyo"), FAVORITES("Favoriler") }
 
 private fun parseTracks(raw: String): List<MusicTrack> {
     val array = JSONObject(raw).optJSONArray("results") ?: return emptyList()
@@ -166,6 +176,15 @@ fun MusicScreen(isTv: Boolean = false) {
     var tracks by remember { mutableStateOf<List<MusicTrack>>(emptyList()) }
     var recommendationShelves by remember { mutableStateOf<List<RecommendationShelf>>(emptyList()) }
     var stations by remember { mutableStateOf<List<MusicRadioStation>>(emptyList()) }
+    var spotifyConnected by remember { mutableStateOf(false) }
+    var spotifyPlaylists by remember { mutableStateOf<List<SpotifyPlaylist>>(emptyList()) }
+    var spotifyTracks by remember { mutableStateOf<List<SpotifyPlaylistTrack>>(emptyList()) }
+    var selectedPlaylist by remember { mutableStateOf<SpotifyPlaylist?>(null) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var lyricText by remember { mutableStateOf<List<Pair<Long, String>>>(emptyList()) }
+    var lyricLoading by remember { mutableStateOf(false) }
+    var playbackPosition by remember { mutableLongStateOf(0L) }
+    val spotifyMessage by SpotifyClient.authMessage.collectAsState()
     var savedTracks by remember { mutableStateOf(parseStoredTracks(prefs.getString("saved_tracks", "[]").orEmpty()).associateBy { it.id }) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("track_favorites", emptySet()).orEmpty().toSet()) }
     var recent by remember { mutableStateOf(prefs.getString("recent_tracks", "").orEmpty().split('\n').filter(String::isNotBlank).distinct().take(20)) }
@@ -201,6 +220,56 @@ fun MusicScreen(isTv: Boolean = false) {
                 .onSuccess { stations = it }
                 .onFailure { error = "Radyo istasyonları yüklenemedi: ${it.message ?: "bağlantı hatası"}" }
             loading = false
+        }
+    }
+
+    fun loadSpotifyPlaylists() {
+        scope.launch {
+            loading = true
+            error = null
+            runCatching { SpotifyClient.loadPlaylists(context) }
+                .onSuccess { spotifyConnected = true; spotifyPlaylists = it }
+                .onFailure { error = "Spotify listeleri yüklenemedi: ${it.message ?: "bağlantı hatası"}" }
+            loading = false
+        }
+    }
+
+    fun loadSpotifyPlaylist(playlist: SpotifyPlaylist) {
+        selectedPlaylist = playlist
+        spotifyTracks = emptyList()
+        scope.launch {
+            loading = true
+            error = null
+            runCatching { SpotifyClient.loadPlaylistTracks(context, playlist.id) }
+                .onSuccess { spotifyTracks = it }
+                .onFailure { error = "Çalma listesi açılamadı: ${it.message ?: "bağlantı hatası"}" }
+            loading = false
+        }
+    }
+
+    fun loadLyrics(track: MusicTrack) {
+        scope.launch {
+            lyricLoading = true
+            lyricText = emptyList()
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val url = "https://lrclib.net/api/get?artist_name=${Uri.encode(track.artist)}&track_name=${Uri.encode(track.title)}&duration=${track.durationSeconds}"
+                    val request = okhttp3.Request.Builder().url(url).header("User-Agent", "AtlasAndroid/1.0").get().build()
+                    app.repository.httpClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) return@use emptyList()
+                        val synchronized = JSONObject(response.body?.string().orEmpty()).optString("syncedLyrics")
+                        val regex = Regex("""\[(\d{2}):(\d{2})(?:\.(\d{2,3}))?\](.*)""")
+                        synchronized.lineSequence().mapNotNull { line ->
+                            val match = regex.matchEntire(line.trim()) ?: return@mapNotNull null
+                            val fraction = match.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+                            val ms = match.groupValues[1].toLong() * 60_000 + match.groupValues[2].toLong() * 1_000 + fraction
+                            ms to match.groupValues[4].trim()
+                        }.filter { it.second.isNotBlank() }.toList()
+                    }
+                }
+            }.onSuccess { lyricText = it }
+                .onFailure { lyricText = emptyList() }
+            lyricLoading = false
         }
     }
 
@@ -266,6 +335,23 @@ fun MusicScreen(isTv: Boolean = false) {
     LaunchedEffect(Unit) {
         loadRadio()
         loadRecommendations()
+        spotifyConnected = SpotifyClient.isSignedIn(context)
+        if (spotifyConnected) loadSpotifyPlaylists()
+    }
+    LaunchedEffect(spotifyMessage) {
+        if (spotifyMessage == "Spotify hesabı bağlandı.") {
+            spotifyConnected = true
+            loadSpotifyPlaylists()
+        }
+    }
+    LaunchedEffect(fullscreen, selected?.id) {
+        if (fullscreen) selected?.let(::loadLyrics)
+    }
+    LaunchedEffect(fullscreen, playing) {
+        if (fullscreen) while (true) {
+            playbackPosition = player.currentPosition.coerceAtLeast(0L)
+            delay(250)
+        }
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -297,6 +383,7 @@ fun MusicScreen(isTv: Boolean = false) {
             if (loading) CircularProgressIndicator(color = AtlasColors.Accent)
             TvPillButton(text = "Yenile", icon = Icons.Default.Refresh, onClick = {
                 if (section == MusicSection.RADIO) loadRadio()
+                else if (section == MusicSection.SPOTIFY) loadSpotifyPlaylists()
                 else if (query.isNotBlank()) searchMusic()
                 else loadRecommendations()
             })
@@ -305,13 +392,17 @@ fun MusicScreen(isTv: Boolean = false) {
             MusicSection.entries.forEach { item ->
                 TvPillButton(
                     text = when (item) { MusicSection.FAVORITES -> "Favoriler (${favorites.size})"; else -> item.label },
-                    icon = when (item) { MusicSection.YOUTUBE -> Icons.Default.MusicNote; MusicSection.RADIO -> Icons.Default.Radio; MusicSection.FAVORITES -> Icons.Default.Favorite },
+                    icon = when (item) { MusicSection.YOUTUBE -> Icons.Default.MusicNote; MusicSection.SPOTIFY -> Icons.Default.OpenInNew; MusicSection.RADIO -> Icons.Default.Radio; MusicSection.FAVORITES -> Icons.Default.Favorite },
                     primary = section == item,
-                    onClick = { section = item; error = null; if (item == MusicSection.RADIO && stations.isEmpty()) loadRadio() }
+                    onClick = {
+                        section = item; error = null
+                        if (item == MusicSection.RADIO && stations.isEmpty()) loadRadio()
+                        if (item == MusicSection.SPOTIFY && spotifyConnected && spotifyPlaylists.isEmpty()) loadSpotifyPlaylists()
+                    }
                 )
             }
         }
-        if (section != MusicSection.RADIO) {
+        if (section == MusicSection.YOUTUBE || section == MusicSection.FAVORITES) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, modifier = Modifier.weight(1f), singleLine = true,
@@ -331,6 +422,34 @@ fun MusicScreen(isTv: Boolean = false) {
             }
         }
         error?.let { Text(it, color = AtlasColors.Error, fontSize = 13.sp) }
+        spotifyMessage?.let { Text(it, color = AtlasColors.TextSecondary, fontSize = 12.sp) }
+        if (section == MusicSection.SPOTIFY) {
+            Surface(shape = AtlasShapes.Card, color = AtlasColors.Surface, border = BorderStroke(1.dp, AtlasColors.CardBorder)) {
+                Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (spotifyConnected && selectedPlaylist != null) {
+                        TvPillButton(text = "Listeler", onClick = { selectedPlaylist = null; spotifyTracks = emptyList() })
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(if (spotifyConnected) selectedPlaylist?.name ?: "Spotify kitaplığın" else "Spotify’a bağlan", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (spotifyConnected) "Çalma listelerini görüntüleyin. Spotify parçaları Atlas’ta doğrudan oynatılmaz."
+                            else "Spotify hesabınızla giriş yaparak özel ve herkese açık çalma listelerinizi görüntüleyin.",
+                            color = AtlasColors.TextSecondary, fontSize = 12.sp
+                        )
+                    }
+                    if (spotifyConnected) {
+                        TvPillButton(text = "Bağlantıyı kes", onClick = {
+                            scope.launch { SpotifyClient.signOut(context); spotifyConnected = false; spotifyPlaylists = emptyList(); selectedPlaylist = null; SpotifyClient.authMessage.value = null }
+                        })
+                    } else {
+                        TvPillButton(text = "Spotify ile giriş", primary = true, onClick = {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, SpotifyClient.authorizationUrl(context))) }
+                                .onFailure { error = "Spotify giriş sayfası açılamadı: ${it.message}" }
+                        })
+                    }
+                }
+            }
+        }
         selected?.let { track ->
             Surface(shape = AtlasShapes.Card, color = AtlasColors.Surface, border = BorderStroke(1.dp, AtlasColors.CardBorder)) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -347,6 +466,9 @@ fun MusicScreen(isTv: Boolean = false) {
                     }
                     IconButton(onClick = { toggleFavorite(track) }) {
                         Icon(if (track.id in favorites) Icons.Default.Favorite else Icons.Default.FavoriteBorder, contentDescription = "Favori", tint = AtlasColors.Accent)
+                    }
+                    IconButton(onClick = { fullscreen = true }) {
+                        Icon(Icons.Default.OpenInNew, contentDescription = "Tam ekran oynatıcı", tint = AtlasColors.Accent)
                     }
                 }
             }
@@ -389,10 +511,17 @@ fun MusicScreen(isTv: Boolean = false) {
             }
         }
         val showStations = section == MusicSection.RADIO
-        val hasNoResults = if (showStations) stations.isEmpty() else visibleTracks.isEmpty()
+        val hasNoResults = when (section) {
+            MusicSection.RADIO -> stations.isEmpty()
+            MusicSection.SPOTIFY -> spotifyConnected && if (selectedPlaylist == null) spotifyPlaylists.isEmpty() else spotifyTracks.isEmpty()
+            else -> visibleTracks.isEmpty()
+        }
         if (hasNoResults && !loading && error == null) {
             Text(when {
-                showStations && stations.isEmpty() -> "Etkin radyo istasyonu bulunamadı. Sunucu ayarlarından istasyon ekleyebilirsiniz."
+                showStations -> "Etkin radyo istasyonu bulunamadı. Sunucu ayarlarından istasyon ekleyebilirsiniz."
+                section == MusicSection.SPOTIFY && !spotifyConnected -> "Spotify hesabınızı bağlayarak çalma listelerinizi burada görebilirsiniz."
+                section == MusicSection.SPOTIFY && selectedPlaylist == null -> "Spotify hesabında görüntülenecek çalma listesi bulunamadı."
+                section == MusicSection.SPOTIFY -> "Bu çalma listesinde gösterilecek parça yok."
                 section == MusicSection.FAVORITES -> "Favori parçalarınız burada görünecek. YouTube sekmesinde bir parçanın yanındaki kalbe dokunun."
                 query.isNotBlank() -> "Sonuç bulunamadı. Başka sözcüklerle aramayı deneyin."
                 else -> "Arama yaparak müzik keşfetmeye başlayın."
@@ -423,7 +552,49 @@ fun MusicScreen(isTv: Boolean = false) {
                     item { Text("Sana uygun müzikler hazırlanıyor…", color = AtlasColors.TextSecondary) }
                 }
             }
-            if (showStations) {
+            if (section == MusicSection.SPOTIFY) {
+                if (selectedPlaylist == null) {
+                    items(spotifyPlaylists, key = { "spotify-playlist-${it.id}" }) { playlist ->
+                        Surface(
+                            shape = AtlasShapes.Card, color = AtlasColors.Surface, border = BorderStroke(1.dp, AtlasColors.CardBorder),
+                            modifier = Modifier.fillMaxWidth().clickable { loadSpotifyPlaylist(playlist) }
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (playlist.imageUrl.isNotBlank()) AsyncImage(
+                                    model = playlist.imageUrl, contentDescription = "${playlist.name} kapağı", contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp))
+                                ) else Icon(Icons.Default.MusicNote, contentDescription = null, tint = AtlasColors.Accent, modifier = Modifier.size(54.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(playlist.name, color = AtlasColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                                    Text("${playlist.trackCount} parça", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                                    if (playlist.description.isNotBlank()) Text(playlist.description, color = AtlasColors.TextSecondary, fontSize = 11.sp, maxLines = 2)
+                                }
+                                Icon(Icons.Default.OpenInNew, contentDescription = "Çalma listesini aç", tint = AtlasColors.Accent)
+                            }
+                        }
+                    }
+                } else {
+                    items(spotifyTracks, key = { "spotify-track-${it.id}" }) { spotifyTrack ->
+                        Surface(shape = AtlasShapes.Card, color = AtlasColors.Surface, border = BorderStroke(1.dp, AtlasColors.CardBorder)) {
+                            Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (spotifyTrack.imageUrl.isNotBlank()) AsyncImage(
+                                    model = spotifyTrack.imageUrl, contentDescription = "${spotifyTrack.title} albüm kapağı", contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp))
+                                ) else Icon(Icons.Default.MusicNote, contentDescription = null, tint = AtlasColors.Accent, modifier = Modifier.size(44.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(spotifyTrack.title, color = AtlasColors.TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(spotifyTrack.artist, color = AtlasColors.TextSecondary, fontSize = 12.sp, maxLines = 1)
+                                }
+                                TvPillButton(text = "YouTube’da bul", icon = Icons.Default.Search, onClick = {
+                                    section = MusicSection.YOUTUBE
+                                    query = "${spotifyTrack.title} ${spotifyTrack.artist}".trim()
+                                    searchMusic()
+                                })
+                            }
+                        }
+                    }
+                }
+            } else if (showStations) {
                 items(stations, key = { "radio-${it.id}" }) { station ->
                     Surface(shape = AtlasShapes.Card, color = if (selectedStation?.id == station.id) AtlasColors.SurfaceVariant else AtlasColors.Surface,
                         border = BorderStroke(1.dp, if (selectedStation?.id == station.id) AtlasColors.Accent else AtlasColors.CardBorder),
@@ -468,4 +639,62 @@ fun MusicScreen(isTv: Boolean = false) {
             }
         }
     }
+    if (fullscreen) selected?.let { track ->
+        Dialog(
+            onDismissRequest = { fullscreen = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            Surface(Modifier.fillMaxSize(), color = AtlasColors.Background, shape = RoundedCornerShape(0.dp)) {
+                Column(Modifier.fillMaxSize().padding(horizontal = if (isTv) 48.dp else 22.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { fullscreen = false }) { Icon(Icons.Default.Close, contentDescription = "Kapat", tint = AtlasColors.TextPrimary) }
+                        Text("Şimdi çalıyor", color = AtlasColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                    AsyncImage(
+                        model = track.thumbnail.takeIf(String::isNotBlank),
+                        contentDescription = "${track.title} albüm kapağı",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(if (isTv) 280.dp else 210.dp).clip(RoundedCornerShape(18.dp))
+                    )
+                    Text(track.title, color = AtlasColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(track.artist, color = AtlasColors.TextSecondary, fontSize = 15.sp, maxLines = 1)
+                    val durationMs = (player.duration.takeIf { it > 0 } ?: track.durationSeconds * 1000L).coerceAtLeast(1L)
+                    Slider(
+                        value = (playbackPosition.toFloat() / durationMs).coerceIn(0f, 1f),
+                        onValueChange = { fraction ->
+                            playbackPosition = (fraction * durationMs).toLong()
+                            player.seekTo(playbackPosition)
+                        },
+                        colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = AtlasColors.Accent, activeTrackColor = AtlasColors.Accent)
+                    )
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                        Text("${playbackPosition / 60_000}:${((playbackPosition / 1_000) % 60).toString().padStart(2, '0')}", color = AtlasColors.TextSecondary)
+                        Spacer(Modifier.width(20.dp))
+                        TvPillButton(text = if (playing) "Duraklat" else "Oynat", icon = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, primary = true,
+                            onClick = { if (player.isPlaying) player.pause() else { player.playWhenReady = true; player.play() } })
+                        Spacer(Modifier.width(20.dp))
+                        Text("${durationMs / 60_000}:${((durationMs / 1_000) % 60).toString().padStart(2, '0')}", color = AtlasColors.TextSecondary)
+                    }
+                    Text("Şarkı sözleri", color = AtlasColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    when {
+                        lyricLoading -> CircularProgressIndicator(color = AtlasColors.Accent)
+                        lyricText.isEmpty() -> Text("Bu parça için senkronize şarkı sözü bulunamadı.", color = AtlasColors.TextSecondary)
+                        else -> {
+                            val activeLine = lyricText.indexOfLast { it.first <= playbackPosition }
+                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                items(lyricText.size) { index ->
+                                    val (at, line) = lyricText[index]
+                                    Text(line, color = if (index == activeLine) AtlasColors.Accent else AtlasColors.TextSecondary,
+                                        fontSize = if (index == activeLine) 17.sp else 15.sp,
+                                        fontWeight = if (index == activeLine) FontWeight.Bold else FontWeight.Normal,
+                                        modifier = Modifier.fillMaxWidth().clickable { player.seekTo(at); playbackPosition = at }.padding(vertical = 2.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
 }

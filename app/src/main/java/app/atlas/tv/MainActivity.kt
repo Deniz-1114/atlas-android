@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -78,6 +79,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.atlas.tv.data.AtlasSettings
 import app.atlas.tv.data.PlaybackArgs
+import app.atlas.tv.data.SpotifyClient
 import app.atlas.tv.ui.screens.CatalogScreen
 import app.atlas.tv.ui.screens.DetailScreen
 import app.atlas.tv.ui.screens.HomeScreen
@@ -141,6 +143,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun handleSpotifyRedirect(intent: Intent?) {
+        val callback = intent?.data ?: return
+        if (callback.scheme != "app.atlas.tv" || callback.host != "spotify-callback") return
+        lifecycleScope.launch {
+            val result = SpotifyClient.completeAuthorization(this@MainActivity, callback)
+            SpotifyClient.authMessage.value = result.fold(
+                { "Spotify hesabı bağlandı." },
+                { "Spotify bağlantısı başarısız: ${it.message ?: "bilinmeyen hata"}" }
+            )
+        }
+    }
+
     private fun enterPipSafely() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isTvDevice(this)) {
             runCatching {
@@ -156,6 +170,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         extractDeepLink(intent)
+        handleSpotifyRedirect(intent)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -195,6 +210,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         extractDeepLink(intent)
+        handleSpotifyRedirect(intent)
     }
 
     override fun onUserLeaveHint() {

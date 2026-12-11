@@ -15,6 +15,7 @@ android {
         targetSdk = 35
         versionCode = 9
         versionName = "1.2.3"
+        buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"0b5b595ae0ad42a198e17c7ef7976a6c\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
