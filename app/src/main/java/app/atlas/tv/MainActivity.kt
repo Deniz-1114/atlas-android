@@ -39,7 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -70,7 +70,6 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -79,7 +78,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.atlas.tv.data.AtlasSettings
 import app.atlas.tv.data.PlaybackArgs
-import app.atlas.tv.data.SpotifyClient
 import app.atlas.tv.ui.screens.CatalogScreen
 import app.atlas.tv.ui.screens.DetailScreen
 import app.atlas.tv.ui.screens.HomeScreen
@@ -90,7 +88,7 @@ import app.atlas.tv.ui.screens.SearchScreen
 import app.atlas.tv.ui.screens.SettingsScreen
 import app.atlas.tv.ui.screens.ServerConsoleScreen
 import app.atlas.tv.ui.screens.RemoteServerToolsScreen
-import app.atlas.tv.ui.screens.MusicScreen
+import app.atlas.tv.ui.screens.RadioScreen
 import app.atlas.tv.ui.components.tvClickable
 import app.atlas.tv.ui.theme.AtlasColors
 import app.atlas.tv.ui.theme.AtlasShapes
@@ -115,7 +113,7 @@ private val TopTabs = listOf(
     NavTab("home", "Ana Sayfa", Icons.Default.Home),
     NavTab("search", "Ara", Icons.Default.Search),
     NavTab("live", "Canlı TV", Icons.Default.LiveTv),
-    NavTab("music", "Müzik", Icons.Default.MusicNote),
+    NavTab("radio", "Radyo", Icons.Default.Radio),
     NavTab("library", "Kitaplık", Icons.Default.Bookmarks),
     NavTab("settings", "Ayarlar", Icons.Default.Settings)
 )
@@ -143,18 +141,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleSpotifyRedirect(intent: Intent?) {
-        val callback = intent?.data ?: return
-        if (callback.scheme != "app.atlas.tv" || callback.host != "spotify-callback") return
-        lifecycleScope.launch {
-            val result = SpotifyClient.completeAuthorization(this@MainActivity, callback)
-            SpotifyClient.authMessage.value = result.fold(
-                { "Spotify hesabı bağlandı." },
-                { "Spotify bağlantısı başarısız: ${it.message ?: "bilinmeyen hata"}" }
-            )
-        }
-    }
-
     private fun enterPipSafely() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isTvDevice(this)) {
             runCatching {
@@ -170,7 +156,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         extractDeepLink(intent)
-        handleSpotifyRedirect(intent)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -210,7 +195,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         extractDeepLink(intent)
-        handleSpotifyRedirect(intent)
     }
 
     override fun onUserLeaveHint() {
@@ -514,8 +498,8 @@ private fun AtlasNavHost(
                 onPlayChannel = onPlayLive
             )
         }
-        composable("music") {
-            MusicScreen(isTv = isTv)
+        composable("radio") {
+            RadioScreen(isTv = isTv)
         }
         composable("library") {
             LibraryScreen(
