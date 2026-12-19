@@ -2,6 +2,8 @@ package app.atlas.tv
 
 import android.app.Application
 import app.atlas.tv.data.AtlasRepository
+import app.atlas.tv.data.EmbeddedServer
+import app.atlas.tv.data.ServerMode
 import app.atlas.tv.data.SettingsStore
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -13,6 +15,11 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 class AtlasApp : Application(), SingletonImageLoader.Factory {
 
@@ -27,6 +34,17 @@ class AtlasApp : Application(), SingletonImageLoader.Factory {
         instance = this
         settings = SettingsStore(this)
         repository = AtlasRepository(settings)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            settings.settingsFlow.collect { config ->
+                runCatching {
+                    if (config.serverMode == ServerMode.ON_DEVICE) {
+                        EmbeddedServer.start(this@AtlasApp, config.localPort, config.bindLan, config.lanUsername, config.lanPassword)
+                    } else {
+                        EmbeddedServer.stop()
+                    }
+                }
+            }
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {
