@@ -33,22 +33,15 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Set up Go for the embedded Android server
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.0'
-
-      - name: Build embedded Go server bindings
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+      - name: Download embedded server AAR from latest atlas-server release
         run: |
-          go install golang.org/x/mobile/cmd/gomobile@latest
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-          "$(go env GOPATH)/bin/gomobile" init
           mkdir -p app/libs
-          cd core
-          go get -tool golang.org/x/mobile/cmd/gobind@latest
-          "$(go env GOPATH)/bin/gomobile" bind -target=android/arm,android/arm64 -androidapi 24 -o ../app/libs/mobile.aar ./mobile
+          RELEASE_URL="https://github.com/Deniz-1114/atlas-server/releases/latest/download"
+          curl --fail --location --retry 3 "$RELEASE_URL/anthologycore.aar" --output app/libs/anthologycore.aar
+          curl --fail --location --retry 3 "$RELEASE_URL/SHA256SUMS" --output /tmp/atlas-server-SHA256SUMS
+          grep '  anthologycore.aar$' /tmp/atlas-server-SHA256SUMS > /tmp/atlas-server-aar.SHA256SUM
+          test -s /tmp/atlas-server-aar.SHA256SUM
+          (cd app/libs && sha256sum --check /tmp/atlas-server-aar.SHA256SUM)
 
       - name: Build Debug & Release APKs
         run: gradle assembleDebug assembleRelease --no-daemon
