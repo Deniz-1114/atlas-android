@@ -519,6 +519,45 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(14.dp))
 
+            // Embedded on-device server
+            Surface(
+                shape = AtlasShapes.Card,
+                color = AtlasColors.Surface,
+                border = BorderStroke(if (settings.serverMode == ServerMode.ON_DEVICE) 2.dp else 1.dp, if (settings.serverMode == ServerMode.ON_DEVICE) AtlasColors.Accent else AtlasColors.CardBorder),
+                modifier = Modifier.fillMaxWidth().clip(AtlasShapes.Card)
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().tvClickable(role = Role.Button, onClick = {
+                            scope.launch {
+                                app.settings.updateServerMode(ServerMode.ON_DEVICE)
+                                testResult = "Cihaz içi Atlas sunucusu başlatılıyor…"
+                            }
+                        }),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Cloud, contentDescription = null, tint = AtlasColors.AccentGold)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Local server", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Atlas sunucusunu bu cihazda çalıştır ve uygulamayı yerel sunucuya bağla.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                        }
+                        Switch(
+                            checked = settings.serverMode == ServerMode.ON_DEVICE,
+                            onCheckedChange = { enabled ->
+                                scope.launch {
+                                    app.settings.updateServerMode(if (enabled) ServerMode.ON_DEVICE else ServerMode.EXTERNAL)
+                                    testResult = if (enabled) "Cihaz içi Atlas sunucusu başlatılıyor…" else "Harici sunucu seçildi."
+                                }
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text("Yerel adres: http://127.0.0.1:${settings.localPort} • Sunucu uygulama verileri içinde çalışır.", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+
             // External server connection
             Surface(
                 shape = AtlasShapes.Card,

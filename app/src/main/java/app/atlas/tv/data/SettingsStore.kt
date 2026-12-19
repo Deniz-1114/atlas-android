@@ -47,7 +47,7 @@ data class AtlasSettings(
     val colorPalette: String = "coral"
 ) {
     val activeBaseUrl: String
-        get() = externalUrl.trim().trimEnd('/').ifEmpty { "http://127.0.0.1:8085" }
+        get() = if (serverMode == ServerMode.ON_DEVICE) "http://127.0.0.1:$localPort" else externalUrl.trim().trimEnd('/').ifEmpty { "http://127.0.0.1:8085" }
 
     val hasValidLanCredentials: Boolean
         get() = isValidLanCredentials(lanUsername, lanPassword)
@@ -109,8 +109,7 @@ class SettingsStore(private val context: Context) {
     }
 
     val settingsFlow: Flow<AtlasSettings> = context.dataStore.data.map { prefs ->
-        // The embedded engine has been removed; legacy ON_DEVICE settings now use the configured remote URL.
-        val mode = ServerMode.EXTERNAL
+        val mode = prefs[KEY_SERVER_MODE]?.let { runCatching { ServerMode.valueOf(it) }.getOrNull() } ?: ServerMode.EXTERNAL
         AtlasSettings(
             serverMode = mode,
             externalUrl = prefs[KEY_EXTERNAL_URL] ?: "http://127.0.0.1:8085",
