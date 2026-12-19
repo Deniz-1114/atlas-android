@@ -111,13 +111,6 @@ atlas-android/
 │   └── src/main/java/app/atlas/tv/
 │       ├── data/                 # Models, OkHttp repository, DataStore settings, TV Watch Next
 │       └── ui/                   # Home, Search, Catalog, Detail, Live TV, Library, Settings, Player
-├── core/                         # Server-side Go engine source (built and run by Atlas Server; not packaged in this client)
-│   ├── live/                     # Live TV catalog, resolvers, and native Turkish EPG
-│   ├── mobile/                   # gomobile-compatible StartServer / StopServer API
-│   ├── providers/                # TMDB discovery/details/person & streaming providers
-│   ├── server/                   # Shared HTTP / WebDAV server bootstrap
-│   ├── stream/                   # Multi-provider stream & subtitle proxy/resolver
-│   └── web/                      # REST APIs & Web UI handlers
 └── .github/workflows/
-    └── build-apk.yml             # CI workflow to build .aar, .apk, and GitHub Releases
+    └── build-apk.yml             # CI downloads the server AAR from atlas-server releases and builds APKs
 ```
