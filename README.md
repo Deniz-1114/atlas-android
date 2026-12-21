@@ -17,7 +17,7 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
 - **Standalone Server Client (Settings)**
   - Connect to the separate [Atlas Server for Android](https://github.com/Deniz-1114/atlas-server-android) over Wi-Fi, Ethernet, or Tailscale. Configure the server URL and optional Basic Auth credentials, test connectivity, or discover servers on the network.
   - **Native Server Tools** expose the connected server APIs for health, live-stream checks/reload, EPG refresh/status, custom M3U URLs, radio station management, managed media upload/delete, and server backup/restore. The dedicated **Radyo** tab plays enabled stations through Media3. A separate embedded server console remains available for advanced controls not represented natively. Supports saved Basic Auth/admin-token credentials and TV remote navigation.
-  - The client no longer embeds or starts a local Go server. Existing installations migrate to their saved external server URL.
+  - Optional on-device server mode starts the Go server bundled in the CI-downloaded `anthologycore.aar` when selected in Settings; switching back to external mode stops it. Existing installations retain their saved server configuration.
   - Optional server **Admin API Token** is saved with the server connection, sent only to that server as `X-Atlas-Token`, and synchronized into the in-app server console so admin-only operations work there too. Basic Auth remains independently supported.
   - **Local App Data:** VOD watchlist, viewing history, named collections, playback preferences, and EPG reminders. Create collections in **Library** and add titles from their detail pages. Settings can export/import a JSON backup; server credentials, offline-download records, and local subtitle document URIs are intentionally excluded.
   - **External Server Mode:** Point Atlas to a dedicated home server (e.g. `http://127.0.0.1:8085`, a LAN IP, or a Tailscale address) with automatic LAN/Tailscale server discovery and a built-in connection tester.
@@ -87,7 +87,7 @@ Atlas is a client only; server lifecycle, LAN sharing, media management, playlis
 
 ## Building from Source
 
-This repository includes a GitHub Actions workflow (`.github/workflows/build-apk.yml`) that builds universal Debug & Release client APKs automatically. No Go toolchain or embedded server artifact is needed for the Android client.
+This repository includes a GitHub Actions workflow (`.github/workflows/build-apk.yml`) that downloads and checksum-verifies `anthologycore.aar` from the latest Atlas Server release, then builds universal Debug & Release APKs. The Go server starts only when on-device server mode is selected in Settings.
 
 - **Push to `main`**: Builds APKs and uploads them as GitHub Actions artifacts (`atlas-android-apks`).
 - **Push a version tag** (e.g. `git tag v1.2.3 && git push origin v1.2.3`): Builds APKs and automatically publishes them to **GitHub Releases**.
