@@ -47,8 +47,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
+import app.atlas.tv.ui.i18n.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -118,8 +119,12 @@ fun SettingsScreen(
     val playbackPreferences by app.settings.playbackPreferencesFlow.collectAsState(initial = PlaybackPreferences())
     val epgReminders by app.settings.epgRemindersFlow.collectAsState(initial = emptyList())
     val homeSectionOrder by app.settings.homeSectionOrderFlow.collectAsState(initial = HOME_SECTION_IDS)
+    val hiddenLiveCategories by app.settings.hiddenLiveCategoriesFlow.collectAsState(initial = emptySet())
 
     var settingsCategory by remember { mutableStateOf("playback") }
+    var liveCategories by remember { mutableStateOf<List<String>>(emptyList()) }
+    var liveCategoriesLoading by remember { mutableStateOf(false) }
+    var liveCategoriesError by remember { mutableStateOf<String?>(null) }
     var externalInput by remember(settings.externalUrl) { mutableStateOf(settings.externalUrl) }
     var externalUsernameInput by remember(settings.externalUsername) { mutableStateOf(settings.externalUsername) }
     var externalPasswordInput by remember(settings.externalPassword) { mutableStateOf(settings.externalPassword) }
@@ -141,6 +146,20 @@ fun SettingsScreen(
     val externalAddressFieldActivation = rememberTvTextFieldActivation(isTv)
     val externalUsernameFieldActivation = rememberTvTextFieldActivation(isTv)
     val externalPasswordFieldActivation = rememberTvTextFieldActivation(isTv)
+
+    LaunchedEffect(settingsCategory) {
+        if (settingsCategory == "live" && liveCategories.isEmpty()) {
+            liveCategoriesLoading = true
+            liveCategoriesError = null
+            val result = runCatching {
+                app.repository.getLiveChannels().map { it.cleanGroup.trim() }
+                    .filter { it.isNotBlank() }.distinct().sortedBy { it.lowercase() }
+            }
+            liveCategories = result.getOrDefault(emptyList())
+            liveCategoriesError = result.exceptionOrNull()?.message
+            liveCategoriesLoading = false
+        }
+    }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -249,7 +268,7 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            listOf("playback" to "Oynatma", "appearance" to "Görünüm", "data" to "Veri", "server" to "Sunucu").forEach { (key, label) ->
+            listOf("playback" to "Oynatma", "appearance" to "Görünüm", "data" to "Veri", "live" to "Canlı TV", "server" to "Sunucu").forEach { (key, label) ->
                 TvChip(label = label, selected = settingsCategory == key, onClick = { settingsCategory = key })
             }
         }
@@ -267,8 +286,14 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Text("Görünüm", color = AtlasColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    Text("Ekran temasını ve vurgu rengini seçin.", color = AtlasColors.TextSecondary, fontSize = 13.sp)
-                    Text("Tema", color = AtlasColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(if (settings.appLanguage == "tr") "Ekran temasını ve vurgu rengini seçin." else "Choose the display theme and accent color.", color = AtlasColors.TextSecondary, fontSize = 13.sp)
+                    Text(if (settings.appLanguage == "tr") "Uygulama dili" else "App language", color = AtlasColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("tr" to "Türkçe", "en" to "English").forEach { (language, label) ->
+                            TvChip(label = label, selected = settings.appLanguage == language, onClick = { scope.launch { app.settings.updateAppLanguage(language) } })
+                        }
+                    }
+                    Text(if (settings.appLanguage == "tr") "Tema" else "Theme", color = AtlasColors.TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("dark" to "Koyu", "light" to "Açık").forEach { (mode, label) ->
                             TvChip(
@@ -286,6 +311,57 @@ fun SettingsScreen(
                                 selected = settings.colorPalette == palette,
                                 onClick = { scope.launch { app.settings.updateColorPalette(palette) } }
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (settingsCategory == "live") {
+            Surface(
+                shape = AtlasShapes.Card,
+                color = AtlasColors.Surface,
+                border = BorderStroke(1.dp, AtlasColors.CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("TV kanal kategorileri", color = AtlasColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Gizlediğiniz kategoriler Canlı TV listesinden ve program rehberinden kaldırılır. Buradan istediğiniz zaman yeniden görünür yapabilirsiniz.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                    when {
+                        liveCategoriesLoading -> CircularProgressIndicator(color = AtlasColors.Accent)
+                        liveCategoriesError != null -> {
+                            Text("Kategoriler yüklenemedi: ${liveCategoriesError}", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                            TvPillButton(text = "Tekrar Dene", icon = Icons.Default.NetworkCheck, primary = true, onClick = {
+                                liveCategories = emptyList()
+                                liveCategoriesError = null
+                                liveCategoriesLoading = true
+                                scope.launch {
+                                    val result = runCatching {
+                                        app.repository.getLiveChannels().map { it.cleanGroup.trim() }.filter { it.isNotBlank() }.distinct().sortedBy { it.lowercase() }
+                                    }
+                                    liveCategories = result.getOrDefault(emptyList())
+                                    liveCategoriesError = result.exceptionOrNull()?.message
+                                    liveCategoriesLoading = false
+                                }
+                            })
+                        }
+                        liveCategories.isEmpty() -> Text("Sunucuda kanal kategorisi bulunamadı.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                        else -> liveCategories.forEach { category ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(category, color = AtlasColors.TextPrimary, fontSize = 14.sp)
+                                    Text(if (category in hiddenLiveCategories) "Gizli" else "Gösteriliyor", color = AtlasColors.TextSecondary, fontSize = 11.sp)
+                                }
+                                Switch(
+                                    checked = category !in hiddenLiveCategories,
+                                    onCheckedChange = { visible -> scope.launch { app.settings.setLiveCategoryHidden(category, hidden = !visible) } },
+                                    colors = SwitchDefaults.colors(checkedTrackColor = AtlasColors.Accent)
+                                )
+                            }
                         }
                     }
                 }
@@ -539,8 +615,8 @@ fun SettingsScreen(
                         Icon(Icons.Default.Cloud, contentDescription = null, tint = AtlasColors.AccentGold)
                         Spacer(Modifier.width(8.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Local server", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text("Atlas sunucusunu bu cihazda çalıştır ve uygulamayı yerel sunucuya bağla.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
+                            Text(if (settings.appLanguage == "tr") "Yerel sunucu" else "On-device server", color = AtlasColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text(if (settings.appLanguage == "tr") "Atlas sunucusunu bu cihazda çalıştır ve uygulamayı yerel sunucuya bağla." else "Run Atlas Server on this device and connect the app to it.", color = AtlasColors.TextSecondary, fontSize = 12.sp)
                         }
                         Switch(
                             checked = settings.serverMode == ServerMode.ON_DEVICE,

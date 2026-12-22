@@ -53,7 +53,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import app.atlas.tv.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -124,6 +124,7 @@ fun LiveTvScreen(
     var channels by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
     var epgMap by remember { mutableStateOf<Map<String, ChannelNowNext>>(emptyMap()) }
     val favoriteIds by app.settings.favoriteLiveIdsFlow.collectAsState(initial = emptySet())
+    val hiddenCategories by app.settings.hiddenLiveCategoriesFlow.collectAsState(initial = emptySet())
     val epgReminders by app.settings.epgRemindersFlow.collectAsState(initial = emptyList())
     var selectedGroup by remember { mutableStateOf("Tümü") }
     var query by remember { mutableStateOf("") }
@@ -182,13 +183,20 @@ fun LiveTvScreen(
 
     LaunchedEffect(Unit) { loadLive() }
 
-    val groups = remember(channels) {
-        val g = channels.map { it.cleanGroup }.filter { it.isNotBlank() }.distinct()
+    val visibleChannels = remember(channels, hiddenCategories) {
+        channels.filterNot { it.cleanGroup in hiddenCategories }
+    }
+    val groups = remember(visibleChannels, hiddenCategories) {
+        val g = visibleChannels.map { it.cleanGroup }.filter { it.isNotBlank() }.distinct()
         listOf("Tümü", "Favoriler") + g
     }
 
-    val filtered = remember(channels, selectedGroup, query, favoriteIds) {
-        val baseList = channels.filter { ch ->
+    LaunchedEffect(groups, selectedGroup) {
+        if (selectedGroup !in groups) selectedGroup = "Tümü"
+    }
+
+    val filtered = remember(visibleChannels, selectedGroup, query, favoriteIds) {
+        val baseList = visibleChannels.filter { ch ->
             val groupOk = when (selectedGroup) {
                 "Tümü" -> true
                 "Favoriler" -> favoriteIds.contains(ch.id)
@@ -546,6 +554,7 @@ fun LiveTvScreen(
                                     items(
                                         guideSchedules.filter { schedule ->
                                             val channel = channels.firstOrNull { it.id == schedule.channelId || it.key == schedule.channelKey }
+                                            if (schedule.group in hiddenCategories || channel?.cleanGroup?.let { it in hiddenCategories } == true) return@filter false
                                             val categoryMatch = when (selectedGroup) {
                                                 "Tümü" -> true
                                                 "Favoriler" -> channel?.let { favoriteIds.contains(it.id) } == true

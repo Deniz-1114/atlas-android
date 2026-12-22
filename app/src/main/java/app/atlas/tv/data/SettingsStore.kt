@@ -44,7 +44,8 @@ data class AtlasSettings(
     val externalPassword: String = "",
     val externalAdminToken: String = "",
     val themeMode: String = "dark",
-    val colorPalette: String = "coral"
+    val colorPalette: String = "coral",
+    val appLanguage: String = "tr"
 ) {
     val activeBaseUrl: String
         get() = if (serverMode == ServerMode.ON_DEVICE) "http://127.0.0.1:$localPort" else externalUrl.trim().trimEnd('/').ifEmpty { "http://127.0.0.1:8085" }
@@ -63,6 +64,7 @@ class SettingsStore(private val context: Context) {
         private val KEY_BIND_LAN = booleanPreferencesKey("bind_lan")
         private val KEY_LOCAL_PORT = intPreferencesKey("local_port")
         private val KEY_HOME_SECTION_ORDER = stringPreferencesKey("home_section_order")
+        private val KEY_HIDDEN_LIVE_CATEGORIES = stringPreferencesKey("hidden_live_categories")
         private val KEY_LAN_USERNAME = stringPreferencesKey("lan_username")
         private val KEY_LAN_PASSWORD = stringPreferencesKey("lan_password")
         private val KEY_EXTERNAL_USERNAME = stringPreferencesKey("external_username")
@@ -70,6 +72,7 @@ class SettingsStore(private val context: Context) {
         private val KEY_EXTERNAL_ADMIN_TOKEN = stringPreferencesKey("external_admin_token")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_COLOR_PALETTE = stringPreferencesKey("color_palette")
+        private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language")
 
         private val KEY_PROFILES = stringPreferencesKey("user_profiles_json")
         private val KEY_ACTIVE_PROFILE = stringPreferencesKey("active_profile_id")
@@ -121,8 +124,13 @@ class SettingsStore(private val context: Context) {
             externalPassword = prefs[KEY_EXTERNAL_PASSWORD].orEmpty(),
             externalAdminToken = prefs[KEY_EXTERNAL_ADMIN_TOKEN].orEmpty(),
             themeMode = prefs[KEY_THEME_MODE]?.takeIf { it in setOf("dark", "light") } ?: "dark",
-            colorPalette = prefs[KEY_COLOR_PALETTE]?.takeIf { it in setOf("coral", "ocean", "forest", "violet") } ?: "coral"
+            colorPalette = prefs[KEY_COLOR_PALETTE]?.takeIf { it in setOf("coral", "ocean", "forest", "violet") } ?: "coral",
+            appLanguage = prefs[KEY_APP_LANGUAGE]?.takeIf { it == "en" || it == "tr" } ?: "tr"
         )
+    }
+
+    val hiddenLiveCategoriesFlow: Flow<Set<String>> = context.dataStore.data.map { prefs ->
+        decodeStringList(prefs[KEY_HIDDEN_LIVE_CATEGORIES]).toSet()
     }
 
     val homeSectionOrderFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
@@ -367,12 +375,26 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[KEY_COLOR_PALETTE] = palette.takeIf { it in setOf("coral", "ocean", "forest", "violet") } ?: "coral" }
     }
 
+    suspend fun updateAppLanguage(language: String) {
+        context.dataStore.edit { it[KEY_APP_LANGUAGE] = language.takeIf { it == "tr" || it == "en" } ?: "tr" }
+    }
+
     suspend fun updateBindLan(bindLan: Boolean) {
         context.dataStore.edit { it[KEY_BIND_LAN] = bindLan }
     }
 
     suspend fun updateLocalPort(port: Int) {
         context.dataStore.edit { it[KEY_LOCAL_PORT] = port.coerceIn(1024, 65535) }
+    }
+
+    suspend fun setLiveCategoryHidden(category: String, hidden: Boolean) {
+        val clean = category.trim().take(120)
+        if (clean.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val categories = decodeStringList(prefs[KEY_HIDDEN_LIVE_CATEGORIES]).toMutableSet()
+            if (hidden) categories.add(clean) else categories.remove(clean)
+            prefs[KEY_HIDDEN_LIVE_CATEGORIES] = json.encodeToString(categories.sorted())
+        }
     }
 
     suspend fun updateHomeSectionOrder(sectionIds: List<String>) {

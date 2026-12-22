@@ -48,7 +48,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import app.atlas.tv.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -77,6 +77,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.atlas.tv.data.AtlasSettings
+import app.atlas.tv.ui.i18n.AppLanguageProvider
 import app.atlas.tv.data.PlaybackArgs
 import app.atlas.tv.ui.screens.CatalogScreen
 import app.atlas.tv.ui.screens.DetailScreen
@@ -164,29 +165,31 @@ class MainActivity : ComponentActivity() {
         setContent {
             val appearance by AtlasApp.instance.settings.settingsFlow.collectAsState(initial = AtlasSettings())
             AtlasTheme(themeMode = appearance.themeMode, colorPalette = appearance.colorPalette) {
-                AtlasRootApp(
-                    isInPipMode = isInPipMode,
-                    deepLinkTarget = deepLinkTarget,
-                    onConsumeDeepLink = { deepLinkTarget = null },
-                    onEnterPip = { enterPipSafely() },
-                    onCanAutoPipChanged = { allowed -> canAutoEnterPip = allowed },
-                    onPlayerModeChanged = { inPlayer, isTv ->
-                        val controller = WindowCompat.getInsetsController(window, window.decorView)
-                        if (inPlayer) {
-                            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                            controller.hide(WindowInsetsCompat.Type.systemBars())
-                            if (!isTv) {
-                                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            }
-                        } else {
-                            canAutoEnterPip = false
-                            controller.show(WindowInsetsCompat.Type.systemBars())
-                            if (!isTv) {
-                                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                AppLanguageProvider(appearance.appLanguage) {
+                    AtlasRootApp(
+                        isInPipMode = isInPipMode,
+                        deepLinkTarget = deepLinkTarget,
+                        onConsumeDeepLink = { deepLinkTarget = null },
+                        onEnterPip = { enterPipSafely() },
+                        onCanAutoPipChanged = { allowed -> canAutoEnterPip = allowed },
+                        onPlayerModeChanged = { inPlayer, isTv ->
+                            val controller = WindowCompat.getInsetsController(window, window.decorView)
+                            if (inPlayer) {
+                                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                                controller.hide(WindowInsetsCompat.Type.systemBars())
+                                if (!isTv) {
+                                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                                }
+                            } else {
+                                canAutoEnterPip = false
+                                controller.show(WindowInsetsCompat.Type.systemBars())
+                                if (!isTv) {
+                                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                }
                             }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
     }
