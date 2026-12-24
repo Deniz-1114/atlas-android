@@ -22,6 +22,7 @@ Watch **Movies, Series, Anime**, and **Live Turkish TV** with a native Electroni
   - **Local App Data:** VOD watchlist, viewing history, named collections, playback preferences, and EPG reminders. Create collections in **Library** and add titles from their detail pages. Settings can export/import a JSON backup; server credentials, offline-download records, and local subtitle document URIs are intentionally excluded.
   - **External Server Mode:** Point Atlas to a dedicated home server (e.g. `http://127.0.0.1:8085`, a LAN IP, or a Tailscale address) with automatic LAN/Tailscale server discovery and a built-in connection tester.
   - **Update Checker:** Check for the latest GitHub Release directly from **Settings**.
+  - **Car playback:** Android Auto exposes radio stations and audio-only live TV streams through car-optimized media controls while driving. The full interface, settings, movies, and live video are for parked use; parked video availability in projected Android Auto depends on its video-app early-access rollout.
 - **Movies, Series & Anime Discovery**
   - Curated TMDB Home carousels (Trending, Popular Movies/Series/Anime, Top Rated) with paginated **See All (`Tümünü Gör`)** and server-side **Genre Discovery**.
   - Extended detail pages with **Cast & Crew** (tap any actor to browse their filmography), **Trailers**, **External Player** handoff, season/episode browsing, background provider pre-warming, and **TMDB Recommendations**. Share title or episode links with other Atlas installations using `atlas://` links.
