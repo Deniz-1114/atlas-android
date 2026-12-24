@@ -66,6 +66,9 @@ import app.atlas.tv.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -334,6 +337,19 @@ fun PlayerScreen(
                 setWakeMode(C.WAKE_MODE_NETWORK)
                 playWhenReady = true
             }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE && (context as? Activity)?.isInPictureInPictureMode != true) {
+                // Car host hides parked-app activities when driving restrictions engage.
+                // Never leave movie/live video playing behind the car's blocking UI.
+                exoPlayer.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun buildLocalSubtitleConfiguration(): MediaItem.SubtitleConfiguration? {
