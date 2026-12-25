@@ -88,6 +88,7 @@ import app.atlas.tv.ui.screens.LibraryScreen
 import app.atlas.tv.ui.screens.LiveTvScreen
 import app.atlas.tv.ui.screens.PlayerScreen
 import app.atlas.tv.ui.screens.SearchScreen
+import app.atlas.tv.ui.screens.StreamingServicesScreen
 import app.atlas.tv.ui.screens.SettingsScreen
 import app.atlas.tv.ui.screens.ServerConsoleScreen
 import app.atlas.tv.ui.screens.RemoteServerToolsScreen
@@ -490,6 +491,14 @@ private fun AtlasNavHost(
         composable("search") {
             SearchScreen(
                 isTv = isTv,
+                onOpenDetails = onOpenDetails,
+                onOpenStreamingServices = { navController.navigate("streaming") }
+            )
+        }
+        composable("streaming") {
+            StreamingServicesScreen(
+                isTv = isTv,
+                onBack = { navController.popBackStack() },
                 onOpenDetails = onOpenDetails
             )
         }
