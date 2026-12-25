@@ -92,6 +92,12 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import app.atlas.tv.data.ChannelNowNext
+import app.atlas.tv.data.LiveChannel
+import app.atlas.tv.ui.components.LiveChannelPicker
+import app.atlas.tv.ui.components.LiveChannelPickerState
+import app.atlas.tv.ui.components.LivePickerIndex
+import app.atlas.tv.ui.components.toPlaybackArgs
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -196,6 +202,18 @@ fun PlayerScreen(
     var subtitleTracks by remember { mutableStateOf<List<EmbeddedTrackItem>>(emptyList()) }
     var showSourcesDialog by remember { mutableStateOf(false) }
     var showSubtitlesDialog by remember { mutableStateOf(false) }
+    // TV channel picker (Groups -> Channels / Search), live playback only
+    var showChannelPicker by remember { mutableStateOf(false) }
+    val channelPickerState = remember { LiveChannelPickerState() }
+    var liveChannelsAll by remember { mutableStateOf<List<LiveChannel>?>(null) }
+    var liveChannelsFailed by remember { mutableStateOf(false) }
+    var liveEpg by remember { mutableStateOf<Map<String, ChannelNowNext>>(emptyMap()) }
+    val hiddenLiveGroups by app.settings.hiddenLiveCategoriesFlow.collectAsState(initial = emptySet())
+    val pickerIndex = remember(liveChannelsAll, hiddenLiveGroups) {
+        LivePickerIndex(liveChannelsAll.orEmpty(), hiddenLiveGroups)
+    }
+    val pickerQueue = remember(pickerIndex, liveEpg) { pickerIndex.visible.map { it.toPlaybackArgs(liveEpg) } }
+    val playerRootFocus = remember { FocusRequester() }
     var availableSources by remember { mutableStateOf<List<DiscoveredSource>>(emptyList()) }
     var availableLiveSources by remember { mutableStateOf<List<LiveSourceInfo>>(emptyList()) }
     var loadingSources by remember { mutableStateOf(false) }
@@ -250,21 +268,48 @@ fun PlayerScreen(
         currentArgs = nextArgs
     }
 
-    fun zapLiveChannel(delta: Int) {
-        if (!currentArgs.isLive || liveChannelQueue.size <= 1) return
-        val idx = liveChannelQueue.indexOfFirst { it.liveChannelId == currentArgs.liveChannelId }
-        val nextIdx = if (idx < 0) 0 else (idx + delta + liveChannelQueue.size) % liveChannelQueue.size
+    fun openChannelPicker() {
+        channelPickerState.open(pickerIndex, currentArgs.liveChannelId)
+        showControls = false
+        showChannelPicker = true
+    }
+
+    fun closeChannelPicker() {
+        showChannelPicker = false
+        runCatching { playerRootFocus.requestFocus() }
+    }
+
+    fun playPickedChannel(channel: LiveChannel) {
         availableLiveSources = emptyList()
         liveAutoRetryCount = 0
         triedLiveProviders = emptySet()
         liveStatusBanner = null
-        currentArgs = liveChannelQueue[nextIdx]
+        currentArgs = channel.toPlaybackArgs(liveEpg)
+        closeChannelPicker()
         showControls = true
         reloadNonce++
     }
 
-    BackHandler(enabled = showControls || showSourcesDialog || showSubtitlesDialog || showNextCountdown) {
+    fun zapLiveChannel(delta: Int) {
+        if (!currentArgs.isLive) return
+        // Channels picked from the picker may sit outside the Live tab queue; zap the full list then.
+        val inQueue = liveChannelQueue.any { it.liveChannelId == currentArgs.liveChannelId }
+        val queue = if (!inQueue && pickerQueue.size > 1) pickerQueue else liveChannelQueue
+        if (queue.size <= 1) return
+        val idx = queue.indexOfFirst { it.liveChannelId == currentArgs.liveChannelId }
+        val nextIdx = if (idx < 0) 0 else (idx + delta + queue.size) % queue.size
+        availableLiveSources = emptyList()
+        liveAutoRetryCount = 0
+        triedLiveProviders = emptySet()
+        liveStatusBanner = null
+        currentArgs = queue[nextIdx]
+        showControls = true
+        reloadNonce++
+    }
+
+    BackHandler(enabled = showChannelPicker || showControls || showSourcesDialog || showSubtitlesDialog || showNextCountdown) {
         when {
+            showChannelPicker -> closeChannelPicker()
             showNextCountdown -> showNextCountdown = false
             showSourcesDialog -> showSourcesDialog = false
             showSubtitlesDialog -> showSubtitlesDialog = false
@@ -647,6 +692,18 @@ fun PlayerScreen(
         }
     }
 
+    // TV channel picker: load the visible channel list and now/next titles once per player session.
+    // A failed load is retried the next time the picker opens.
+    LaunchedEffect(showChannelPicker) {
+        if (showChannelPicker && liveChannelsAll == null) {
+            liveChannelsFailed = false
+            runCatching { app.repository.getLiveChannels() }
+                .onSuccess { liveChannelsAll = it }
+                .onFailure { liveChannelsFailed = true }
+            liveEpg = runCatching { app.repository.getLiveEPG() }.getOrDefault(liveEpg)
+        }
+    }
+
     // Auto-play countdown when a series/anime episode finishes
     LaunchedEffect(showNextCountdown) {
         if (!showNextCountdown) return@LaunchedEffect
@@ -684,6 +741,7 @@ fun PlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(playerRootFocus)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -700,10 +758,14 @@ fun PlayerScreen(
                         }
                         Key.DirectionLeft -> {
                             if (!showControls) {
-                                if (!currentArgs.isLive) {
-                                    seekToTarget(exoPlayer.currentPosition - 15_000L)
+                                if (currentArgs.isLive && isTv) {
+                                    openChannelPicker()
+                                } else {
+                                    if (!currentArgs.isLive) {
+                                        seekToTarget(exoPlayer.currentPosition - 15_000L)
+                                    }
+                                    showControls = true
                                 }
-                                showControls = true
                                 true
                             } else false
                         }
@@ -733,6 +795,12 @@ fun PlayerScreen(
                                 } else {
                                     showControls = true
                                 }
+                                true
+                            } else false
+                        }
+                        Key.Menu -> {
+                            if (isTv && currentArgs.isLive) {
+                                if (showChannelPicker) closeChannelPicker() else openChannelPicker()
                                 true
                             } else false
                         }
@@ -1348,6 +1416,22 @@ fun PlayerScreen(
                     }
                 }
             }
+        }
+    }
+
+    // TV live channel picker overlay (left panel, Tizen-style Groups -> Channels / Search)
+    if (isTv && currentArgs.isLive && showChannelPicker) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            LiveChannelPicker(
+                index = pickerIndex,
+                state = channelPickerState,
+                currentChannelId = currentArgs.liveChannelId,
+                loading = liveChannelsAll == null && !liveChannelsFailed,
+                loadFailed = liveChannelsFailed,
+                onPlay = { playPickedChannel(it) },
+                onClose = { closeChannelPicker() },
+                modifier = Modifier.align(Alignment.CenterStart)
+            )
         }
     }
 

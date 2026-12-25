@@ -65,7 +65,12 @@ import app.atlas.tv.ui.theme.AtlasColors
 import app.atlas.tv.ui.theme.AtlasShapes
 import app.atlas.tv.ui.theme.mediaTypeLabel
 import coil3.compose.AsyncImage
+import coil3.compose.SubcomposeAsyncImage
+import androidx.compose.material.icons.filled.Movie
 import coil3.request.ImageRequest
+
+/** Website poster card: 2:3 poster, 12dp corners, hairline border, title + year beneath. */
+private val PosterCardShape = RoundedCornerShape(12.dp)
 
 @Composable
 fun MediaCard(
@@ -76,9 +81,11 @@ fun MediaCard(
 ) {
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
+    // Like the website, the poster shrinks on focus instead of growing, so it never overlaps its
+    // neighbours; the ring carries the focus signal. Title text stays put.
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1f,
-        animationSpec = tween(75),
+        targetValue = if (focused) 0.95f else 1f,
+        animationSpec = tween(150),
         label = "cardScale"
     )
     val imgUrl = item.posterUrl.ifBlank { item.backdropUrl }
@@ -98,10 +105,6 @@ fun MediaCard(
     Column(
         modifier = modifier
             .width(width)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
             .onFocusChanged { focused = it.isFocused }
             .tvClickable(onClick = onClick)
             .focusable()
@@ -112,19 +115,26 @@ fun MediaCard(
             .padding(4.dp)
     ) {
         Surface(
-            shape = AtlasShapes.Poster,
+            shape = PosterCardShape,
             color = AtlasColors.SurfaceVariant,
-            border = if (focused) BorderStroke(2.5.dp, AtlasColors.Accent) else BorderStroke(1.dp, AtlasColors.CardBorder),
+            border = if (focused) BorderStroke(3.dp, AtlasColors.TextPrimary) else BorderStroke(1.dp, AtlasColors.CardBorder),
+            shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                AsyncImage(
+                SubcomposeAsyncImage(
                     model = imgRequest,
                     contentDescription = item.title,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize(),
+                    loading = { PosterPlaceholder(title = null) },
+                    error = { PosterPlaceholder(title = item.title) }
                 )
                 // Top-left type badge
                 Surface(
@@ -173,12 +183,12 @@ fun MediaCard(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = item.title,
             color = AtlasColors.TextPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -186,8 +196,37 @@ fun MediaCard(
             Text(
                 text = item.year,
                 color = AtlasColors.TextSecondary,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 maxLines = 1
+            )
+        }
+    }
+}
+
+/** Loading (title == null) and failed-image placeholder for poster cards. */
+@Composable
+private fun PosterPlaceholder(title: String?) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AtlasColors.SurfaceVariant)
+            .padding(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Movie,
+            contentDescription = null,
+            tint = AtlasColors.TextSecondary.copy(alpha = 0.6f),
+            modifier = Modifier.size(28.dp)
+        )
+        if (!title.isNullOrBlank()) {
+            Text(
+                text = title,
+                color = AtlasColors.TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp)
             )
         }
     }
