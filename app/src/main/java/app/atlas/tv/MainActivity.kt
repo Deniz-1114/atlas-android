@@ -335,10 +335,10 @@ private fun AtlasRootApp(
                                 label = { Text(tab.label, fontSize = 11.sp, maxLines = 1) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = AtlasColors.Accent,
-                                    selectedTextColor = AtlasColors.Accent,
+                                    selectedTextColor = AtlasColors.TextPrimary,
                                     unselectedIconColor = AtlasColors.TextSecondary,
                                     unselectedTextColor = AtlasColors.TextSecondary,
-                                    indicatorColor = AtlasColors.Accent.copy(alpha = 0.16f)
+                                    indicatorColor = AtlasColors.SurfaceVariant
                                 )
                             )
                         }
@@ -376,35 +376,37 @@ private fun TvSideRail(
     currentRoute: String,
     onSelectTab: (String) -> Unit
 ) {
-    // Fixed width prevents full-screen 60fps relayout lag on low-power Android TV sticks
+    // Website navbar treatment: glass rail, red brand mark, pill items. Active = raised pill + ring,
+    // focused = bright ring that stays readable from across the room. Fixed width avoids relayout
+    // cost on low-power TV sticks.
     Column(
         modifier = Modifier
-            .width(162.dp)
+            .width(176.dp)
             .fillMaxHeight()
-            .background(AtlasColors.Surface)
+            .background(AtlasColors.Surface.copy(alpha = 0.96f))
             .safeDrawingPadding()
-            .padding(horizontal = 10.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .padding(horizontal = 12.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp)
+                .padding(horizontal = 6.dp, vertical = 8.dp)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.atlas_logo),
                 contentDescription = "Atlas",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(30.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
             Text(
                 text = "ATLAS",
                 color = AtlasColors.TextPrimary,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 2.sp,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.sp,
                 maxLines = 1
             )
         }
@@ -415,15 +417,15 @@ private fun TvSideRail(
             var focused by remember { mutableStateOf(false) }
 
             Surface(
-                shape = AtlasShapes.Control,
+                shape = AtlasShapes.Pill,
                 color = when {
-                    focused -> AtlasColors.Accent.copy(alpha = 0.28f)
-                    selected -> AtlasColors.Accent.copy(alpha = 0.16f)
+                    focused -> AtlasColors.TextPrimary.copy(alpha = 0.14f)
+                    selected -> AtlasColors.SurfaceVariant
                     else -> Color.Transparent
                 },
                 border = when {
-                    focused -> BorderStroke(2.dp, AtlasColors.Accent)
-                    selected -> BorderStroke(1.dp, AtlasColors.Accent.copy(alpha = 0.50f))
+                    focused -> BorderStroke(3.dp, AtlasColors.TextPrimary)
+                    selected -> BorderStroke(2.dp, AtlasColors.TextPrimary.copy(alpha = 0.7f))
                     else -> null
                 },
                 modifier = Modifier
@@ -434,19 +436,19 @@ private fun TvSideRail(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp)
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
-                        tint = if (focused) AtlasColors.Accent else if (selected) AtlasColors.TextPrimary else AtlasColors.TextSecondary,
+                        tint = if (selected) AtlasColors.Accent else AtlasColors.TextSecondary,
                         modifier = Modifier.size(20.dp)
                     )
-                    Spacer(modifier = Modifier.width(11.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = tab.label,
                         color = if (selected || focused) AtlasColors.TextPrimary else AtlasColors.TextSecondary,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1
                     )
