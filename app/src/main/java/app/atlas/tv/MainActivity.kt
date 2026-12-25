@@ -17,6 +17,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,6 +88,7 @@ import app.atlas.tv.ui.screens.LibraryScreen
 import app.atlas.tv.ui.screens.LiveTvScreen
 import app.atlas.tv.ui.screens.PlayerScreen
 import app.atlas.tv.ui.screens.SearchScreen
+import app.atlas.tv.ui.screens.StreamingServicesScreen
 import app.atlas.tv.ui.screens.SettingsScreen
 import app.atlas.tv.ui.screens.ServerConsoleScreen
 import app.atlas.tv.ui.screens.RemoteServerToolsScreen
@@ -376,82 +379,76 @@ private fun TvSideRail(
     currentRoute: String,
     onSelectTab: (String) -> Unit
 ) {
-    // Website navbar treatment: glass rail, red brand mark, pill items. Active = raised pill + ring,
-    // focused = bright ring that stays readable from across the room. Fixed width avoids relayout
-    // cost on low-power TV sticks.
-    Column(
+    // Floating, compact pill rail like the Atlas website: a rounded glass capsule that sits inset
+    // from the screen edge. Each item stacks icon over label. Active = accent icon + raised pill,
+    // focused = bright ring that stays readable from across the room.
+    Box(
         modifier = Modifier
-            .width(176.dp)
             .fillMaxHeight()
-            .background(AtlasColors.Surface.copy(alpha = 0.96f))
             .safeDrawingPadding()
-            .padding(horizontal = 12.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(start = 14.dp, top = 16.dp, bottom = 16.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 8.dp)
+                .width(104.dp)
+                .clip(RoundedCornerShape(44.dp))
+                .background(AtlasColors.Surface.copy(alpha = 0.94f))
+                .border(1.dp, AtlasColors.TextPrimary.copy(alpha = 0.10f), RoundedCornerShape(44.dp))
+                .padding(horizontal = 8.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.atlas_logo),
                 contentDescription = "Atlas",
                 contentScale = ContentScale.Fit,
-                modifier = Modifier.size(30.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "ATLAS",
-                color = AtlasColors.TextPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.sp,
-                maxLines = 1
-            )
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-
-        TopTabs.forEach { tab ->
-            val selected = currentRoute == tab.route
-            var focused by remember { mutableStateOf(false) }
-
-            Surface(
-                shape = AtlasShapes.Pill,
-                color = when {
-                    focused -> AtlasColors.TextPrimary.copy(alpha = 0.14f)
-                    selected -> AtlasColors.SurfaceVariant
-                    else -> Color.Transparent
-                },
-                border = when {
-                    focused -> BorderStroke(3.dp, AtlasColors.TextPrimary)
-                    selected -> BorderStroke(2.dp, AtlasColors.TextPrimary.copy(alpha = 0.7f))
-                    else -> null
-                },
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .onFocusChanged { focused = it.isFocused }
-                    .tvClickable { onSelectTab(tab.route) }
-                    .focusable()
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp)
+                    .padding(bottom = 4.dp)
+                    .size(26.dp)
+            )
+
+            TopTabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                var focused by remember { mutableStateOf(false) }
+
+                Surface(
+                    shape = AtlasShapes.Pill,
+                    color = when {
+                        focused -> AtlasColors.TextPrimary.copy(alpha = 0.14f)
+                        selected -> AtlasColors.SurfaceVariant
+                        else -> Color.Transparent
+                    },
+                    border = when {
+                        focused -> BorderStroke(3.dp, AtlasColors.TextPrimary)
+                        selected -> BorderStroke(1.dp, AtlasColors.TextPrimary.copy(alpha = 0.5f))
+                        else -> null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { focused = it.isFocused }
+                        .tvClickable { onSelectTab(tab.route) }
+                        .focusable()
                 ) {
-                    Icon(
-                        imageVector = tab.icon,
-                        contentDescription = tab.label,
-                        tint = if (selected) AtlasColors.Accent else AtlasColors.TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = tab.label,
-                        color = if (selected || focused) AtlasColors.TextPrimary else AtlasColors.TextSecondary,
-                        fontSize = 15.sp,
-                        fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (selected) AtlasColors.Accent else AtlasColors.TextSecondary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = tab.label,
+                            color = if (selected || focused) AtlasColors.TextPrimary else AtlasColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected || focused) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }
@@ -494,6 +491,14 @@ private fun AtlasNavHost(
         composable("search") {
             SearchScreen(
                 isTv = isTv,
+                onOpenDetails = onOpenDetails,
+                onOpenStreamingServices = { navController.navigate("streaming") }
+            )
+        }
+        composable("streaming") {
+            StreamingServicesScreen(
+                isTv = isTv,
+                onBack = { navController.popBackStack() },
                 onOpenDetails = onOpenDetails
             )
         }

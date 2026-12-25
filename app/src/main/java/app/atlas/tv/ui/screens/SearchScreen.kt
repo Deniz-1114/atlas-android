@@ -71,6 +71,12 @@ import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.TvPillButton
 import app.atlas.tv.ui.components.rememberTvTextFieldActivation
 import app.atlas.tv.ui.theme.AtlasColors
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import app.atlas.tv.ui.theme.AtlasShapes
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -82,7 +88,8 @@ import kotlinx.coroutines.sync.withPermit
 @Composable
 fun SearchScreen(
     isTv: Boolean,
-    onOpenDetails: (MediaItemSummary) -> Unit
+    onOpenDetails: (MediaItemSummary) -> Unit,
+    onOpenStreamingServices: () -> Unit = {}
 ) {
     val app = AtlasApp.instance
     val scope = rememberCoroutineScope()
@@ -235,6 +242,11 @@ fun SearchScreen(
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
+
+        if (query.isBlank()) {
+            StreamingServicesCta(onOpen = onOpenStreamingServices)
+            Spacer(modifier = Modifier.height(12.dp))
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -447,6 +459,59 @@ fun SearchScreen(
                     )
                 }
             }
+        }
+    }
+}
+
+/** Website "Yayın Servisleri" banner: opens the Movie of the Night services browser. */
+@Composable
+private fun StreamingServicesCta(onOpen: () -> Unit) {
+    Surface(
+        shape = AtlasShapes.Card,
+        color = AtlasColors.SurfaceVariant.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, AtlasColors.TextPrimary.copy(alpha = 0.1f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(AtlasShapes.Control)
+                    .background(AtlasColors.Accent.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tv,
+                    contentDescription = null,
+                    tint = AtlasColors.Accent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Yayın Servisleri",
+                    color = AtlasColors.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Movie of the Night kataloğundaki servis ve filmleri keşfedin.",
+                    color = AtlasColors.TextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 2
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            TvPillButton(
+                text = "Servisleri Keşfet",
+                onClick = onOpen,
+                primary = true
+            )
         }
     }
 }

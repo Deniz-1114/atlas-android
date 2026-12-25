@@ -778,23 +778,10 @@ fun PlayerScreen(
                                 true
                             } else false
                         }
-                        Key.DirectionUp -> {
+                        Key.DirectionUp, Key.DirectionDown -> {
+                            // Up/Down only reveal the controls; channels change with CH+/CH- (and the picker).
                             if (!showControls) {
-                                if (currentArgs.isLive && liveChannelQueue.size > 1) {
-                                    zapLiveChannel(-1)
-                                } else {
-                                    showControls = true
-                                }
-                                true
-                            } else false
-                        }
-                        Key.DirectionDown -> {
-                            if (!showControls) {
-                                if (currentArgs.isLive && liveChannelQueue.size > 1) {
-                                    zapLiveChannel(1)
-                                } else {
-                                    showControls = true
-                                }
+                                showControls = true
                                 true
                             } else false
                         }
@@ -1103,7 +1090,8 @@ fun PlayerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         val subtitleDisplay = buildString {
-                            if (currentArgs.subtitle.isNotBlank()) append(currentArgs.subtitle)
+                            val subtitleText = if (!currentArgs.isLive && currentArgs.mediaType == "movie") currentArgs.year else currentArgs.subtitle
+                            if (subtitleText.isNotBlank()) append(subtitleText)
                             if (currentArgs.isLive) {
                                 val srcLabel = currentArgs.provider.ifBlank { "Otomatik" }
                                 if (isNotEmpty()) append(" • ")

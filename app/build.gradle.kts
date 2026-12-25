@@ -92,6 +92,8 @@ dependencies {
 
     // Networking & Serialization
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // QR code for "open the server settings on your phone" when the Movie of the Night key is missing.
+    implementation("com.google.zxing:core:3.5.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 

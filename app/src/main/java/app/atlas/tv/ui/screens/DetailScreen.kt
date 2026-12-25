@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -89,6 +90,7 @@ import app.atlas.tv.ui.components.TvChip
 import app.atlas.tv.ui.components.tvClickable
 import app.atlas.tv.ui.components.TvIconButton
 import app.atlas.tv.ui.components.TvPillButton
+import app.atlas.tv.ui.components.TvDialogOptionRow
 import app.atlas.tv.ui.theme.AtlasColors
 import app.atlas.tv.ui.theme.AtlasShapes
 import app.atlas.tv.ui.theme.mediaTypeLabel
@@ -120,6 +122,7 @@ fun DetailScreen(
 
     var details by remember { mutableStateOf<TMDBFullDetails?>(null) }
     var showCollectionPicker by remember { mutableStateOf(false) }
+    var showMoreActions by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -407,43 +410,117 @@ fun DetailScreen(
 
         // Action Buttons & Overview
         item(key = "actions") {
+            val resumeEntry = continueWatching.firstOrNull { it.tmdbId == det.id && it.mediaType == det.type }
+            val epNum = resumeEntry?.episode ?: episodes.firstOrNull()?.episodeNumber ?: 1
+            val playSeason = resumeEntry?.season ?: selectedSeason
+            val primaryPlayArgs = PlaybackArgs(
+                title = det.title,
+                subtitle = if (isSeries) "S${playSeason} • E${epNum}" else det.year,
+                mediaType = det.type,
+                tmdbId = det.id,
+                originalTitle = det.originalTitle,
+                year = det.year,
+                season = playSeason,
+                episode = epNum,
+                totalEpisodes = resumeEntry?.totalEpisodes ?: episodes.size.coerceAtLeast(1),
+                provider = selectedSource?.providerId.orEmpty(),
+                audio = selectedSource?.audioType.orEmpty(),
+                posterUrl = det.posterUrl,
+                backdropUrl = det.backdropUrl,
+                seasonEpisodeCounts = det.seasons.associate { it.seasonNumber to it.episodeCount }.filterValues { it > 0 }
+            )
+
+            // Movies have no season/episode: show the saved position instead of "S1 E1".
+            val resumeText = when {
+                !isSeries && resumeEntry != null -> {
+                    val mins = resumeEntry.positionMs / 60000L
+                    val secs = (resumeEntry.positionMs / 1000L) % 60L
+                    String.format("Devam Et (%d:%02d)", mins, secs)
+                }
+                resumeEntry != null -> "Devam Et • S${resumeEntry.season} E${resumeEntry.episode}"
+                !isSeries && resumeMs > 10_000L -> {
+                    val mins = (resumeMs / 60000L)
+                    val secs = (resumeMs / 1000L) % 60L
+                    String.format("Devam Et (%d:%02d)", mins, secs)
+                }
+                isSeries -> "1. Bölümü İzle"
+                else -> "İzle"
+            }
+            val inWatchlist = watchlist.any { it.id == det.id && it.type == det.type }
+            val dlItem = if (!isTv && !isSeries) offlineDownloads.firstOrNull { it.id == primaryPlayArgs.resumeKey() } else null
+            val downloadedFileReady = dlItem != null && File(dlItem.filePath).exists() && File(dlItem.filePath).length() > 1024L
+
+            fun shareTitle() {
+                val deepLink = Uri.Builder()
+                    .scheme("atlas")
+                    .authority("open")
+                    .appendQueryParameter("type", det.type)
+                    .appendQueryParameter("id", det.id.toString())
+                    .build()
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, "${det.title}\n$deepLink")
+                }
+                runCatching {
+                    context.startActivity(Intent.createChooser(shareIntent, "Atlas ile paylaş"))
+                }.onFailure {
+                    Toast.makeText(context, "Paylaşım açılamadı", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            fun openTrailer() {
+                val ytUri = Uri.parse("https://www.youtube.com/watch?v=${det.trailerKey}")
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, ytUri))
+                }.onFailure {
+                    Toast.makeText(context, "Fragman açılacak uygulama bulunamadı", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            fun openExternalPlayer() {
+                scope.launch {
+                    val base = app.repository.baseUrl()
+                    val streamUrl = app.repository.buildStreamUrl(base, primaryPlayArgs)
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(Uri.parse(streamUrl), "video/*")
+                        putExtra("title", det.title)
+                    }
+                    runCatching {
+                        context.startActivity(Intent.createChooser(intent, "Harici Oynatıcı Seç (VLC / MX)"))
+                    }.onFailure {
+                        Toast.makeText(context, "VLC veya MX Player bulunamadı", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
+            // Secondary actions live behind "Daha Fazla" so the row stays short on TV.
+            val moreActions = buildList<Pair<String, () -> Unit>> {
+                add("Koleksiyonlara Ekle" to { showCollectionPicker = true })
+                add("İzlendi olarak işaretle" to { scope.launch { app.settings.markWatched(summary) } })
+                add("Paylaş" to { shareTitle() })
+                if (det.trailerKey.isNotBlank()) add("Fragman" to { openTrailer() })
+                if (!isTv && !isSeries) {
+                    add(
+                        when {
+                            downloadedFileReady -> "Çevrimdışı İzle"
+                            dlItem != null -> "İndiriliyor..."
+                            else -> "İndir"
+                        } to {
+                            if (downloadedFileReady && dlItem != null) onPlay(dlItem.toPlaybackArgs())
+                            else startOfflineDownload(primaryPlayArgs)
+                        }
+                    )
+                }
+                add("Harici Oynatıcı" to { openExternalPlayer() })
+            }
+            val moreFocus = remember { FocusRequester() }
+
             Column(modifier = Modifier.padding(horizontal = if (isTv) 22.dp else 16.dp)) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    val resumeEntry = continueWatching.firstOrNull { it.tmdbId == det.id && it.mediaType == det.type }
-                    val epNum = resumeEntry?.episode ?: episodes.firstOrNull()?.episodeNumber ?: 1
-                    val playSeason = resumeEntry?.season ?: selectedSeason
-                    val primaryPlayArgs = PlaybackArgs(
-                        title = det.title,
-                        subtitle = if (isSeries) "S${playSeason} • E${epNum}" else det.year,
-                        mediaType = det.type,
-                        tmdbId = det.id,
-                        originalTitle = det.originalTitle,
-                        year = det.year,
-                        season = playSeason,
-                        episode = epNum,
-                        totalEpisodes = resumeEntry?.totalEpisodes ?: episodes.size.coerceAtLeast(1),
-                        provider = selectedSource?.providerId.orEmpty(),
-                        audio = selectedSource?.audioType.orEmpty(),
-                        posterUrl = det.posterUrl,
-                        backdropUrl = det.backdropUrl,
-                        seasonEpisodeCounts = det.seasons.associate { it.seasonNumber to it.episodeCount }.filterValues { it > 0 }
-                    )
-
-                    val resumeText = when {
-                        resumeEntry != null -> "Devam Et • S${resumeEntry.season} E${resumeEntry.episode}"
-                        !isSeries && resumeMs > 10_000L -> {
-                            val mins = (resumeMs / 60000L)
-                            val secs = (resumeMs / 1000L) % 60L
-                            String.format("Devam Et (%d:%02d)", mins, secs)
-                        }
-                        isSeries -> "1. Bölümü İzle"
-                        else -> "İzle"
-                    }
-
                     TvPillButton(
                         text = resumeText,
                         icon = Icons.Default.PlayArrow,
@@ -461,7 +538,6 @@ fun DetailScreen(
                             }
                         )
                     }
-
                     TvPillButton(
                         text = if (inLibrary) "Kitaplıkta" else "Kitaplığa Ekle",
                         icon = if (inLibrary) Icons.Default.Check else Icons.Default.Add,
@@ -477,8 +553,6 @@ fun DetailScreen(
                             }
                         }
                     )
-
-                    val inWatchlist = watchlist.any { it.id == det.id && it.type == det.type }
                     TvPillButton(
                         text = if (inWatchlist) "İzleme Listesinde" else "İzleme Listeme Ekle",
                         icon = if (inWatchlist) Icons.Default.Check else Icons.Default.Bookmarks,
@@ -486,96 +560,36 @@ fun DetailScreen(
                         onClick = { scope.launch { app.settings.toggleWatchlist(summary) } }
                     )
                     TvPillButton(
-                        text = "Koleksiyonlara Ekle",
-                        icon = Icons.Default.Add,
+                        text = "Daha Fazla",
+                        icon = Icons.Default.MoreHoriz,
                         primary = false,
-                        onClick = { showCollectionPicker = true }
+                        onClick = { showMoreActions = true }
                     )
-                    TvPillButton(
-                        text = "İzlendi olarak işaretle",
-                        icon = Icons.Default.Check,
-                        primary = false,
-                        onClick = { scope.launch { app.settings.markWatched(summary) } }
-                    )
+                }
 
-                    TvPillButton(
-                        text = "Paylaş",
-                        icon = Icons.Default.Share,
-                        primary = false,
-                        onClick = {
-                            val deepLink = Uri.Builder()
-                                .scheme("atlas")
-                                .authority("open")
-                                .appendQueryParameter("type", det.type)
-                                .appendQueryParameter("id", det.id.toString())
-                                .build()
-                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "${det.title}\n$deepLink")
-                            }
-                            runCatching {
-                                context.startActivity(Intent.createChooser(shareIntent, "Atlas ile paylaş"))
-                            }.onFailure {
-                                Toast.makeText(context, "Paylaşım açılamadı", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    )
-
-                    if (!isTv && !isSeries) {
-                        val dlItem = offlineDownloads.firstOrNull { it.id == primaryPlayArgs.resumeKey() }
-                        val downloadedFileReady = dlItem != null && File(dlItem.filePath).exists() && File(dlItem.filePath).length() > 1024L
-                        TvPillButton(
-                            text = when {
-                                downloadedFileReady -> "Çevrimdışı İzle"
-                                dlItem != null -> "İndiriliyor..."
-                                else -> "İndir"
-                            },
-                            icon = if (dlItem != null) Icons.Default.DownloadDone else Icons.Default.Download,
-                            primary = false,
-                            onClick = {
-                                if (downloadedFileReady && dlItem != null) {
-                                    onPlay(dlItem.toPlaybackArgs())
-                                } else {
-                                    startOfflineDownload(primaryPlayArgs)
+                if (showMoreActions) {
+                    LaunchedEffect(Unit) { runCatching { moreFocus.requestFocus() } }
+                    AlertDialog(
+                        onDismissRequest = { showMoreActions = false },
+                        containerColor = AtlasColors.Surface,
+                        title = { Text("Daha fazla", color = AtlasColors.TextPrimary) },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                moreActions.forEachIndexed { index, (label, action) ->
+                                    TvDialogOptionRow(
+                                        text = label,
+                                        selected = false,
+                                        onClick = {
+                                            showMoreActions = false
+                                            action()
+                                        },
+                                        modifier = if (index == 0) Modifier.focusRequester(moreFocus) else Modifier
+                                    )
                                 }
                             }
-                        )
-                    }
-
-                    if (det.trailerKey.isNotBlank()) {
-                        TvPillButton(
-                            text = "Fragman",
-                            icon = Icons.Default.OndemandVideo,
-                            primary = false,
-                            onClick = {
-                                val ytUri = Uri.parse("https://www.youtube.com/watch?v=${det.trailerKey}")
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, ytUri))
-                                }.onFailure {
-                                    Toast.makeText(context, "Fragman açılacak uygulama bulunamadı", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        )
-                    }
-
-                    TvPillButton(
-                        text = "Harici Oynatıcı",
-                        icon = Icons.Default.OpenInNew,
-                        primary = false,
-                        onClick = {
-                            scope.launch {
-                                val base = app.repository.baseUrl()
-                                val streamUrl = app.repository.buildStreamUrl(base, primaryPlayArgs)
-                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(Uri.parse(streamUrl), "video/*")
-                                    putExtra("title", det.title)
-                                }
-                                runCatching {
-                                    context.startActivity(Intent.createChooser(intent, "Harici Oynatıcı Seç (VLC / MX)"))
-                                }.onFailure {
-                                    Toast.makeText(context, "VLC veya MX Player bulunamadı", Toast.LENGTH_SHORT).show()
-                                }
-                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showMoreActions = false }) { Text("Kapat") }
                         }
                     )
                 }
