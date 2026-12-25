@@ -231,6 +231,28 @@ fun LiveTvScreen(
         }
     }
 
+    val playbackQueue = remember(filtered, epgMap) {
+        filtered.map { ch ->
+            val e = epgMap[ch.id] ?: epgMap[ch.key]
+            PlaybackArgs(
+                title = ch.name,
+                subtitle = e?.now?.title ?: ch.cleanGroup,
+                isLive = true,
+                liveChannelId = ch.id
+            )
+        }
+    }
+    val liveCategories = remember(groups, visibleChannels, favoriteIds) {
+        groups.map { key ->
+            val count = when (key) {
+                "Tümü" -> visibleChannels.size
+                "Favoriler" -> visibleChannels.count { favoriteIds.contains(it.id) }
+                else -> visibleChannels.count { it.cleanGroup == key }
+            }
+            LiveCategory(key = key, label = key, count = count)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -375,7 +397,7 @@ fun LiveTvScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (!isTv) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(groups) { idx, g ->
                 TvChip(
                     label = g,
@@ -400,6 +422,35 @@ fun LiveTvScreen(
                 actionLabel = "Yeniden Dene",
                 onAction = { scope.launch { loadLive() } }
             )
+        } else if (isTv) {
+            LiveTvSplitPane(
+                categories = liveCategories,
+                selectedKey = selectedGroup,
+                onSelectCategory = { selectedGroup = it },
+                channels = filtered,
+                epgMap = epgMap,
+                favoriteIds = favoriteIds,
+                emptyMessage = if (selectedGroup == "Favoriler") {
+                    "Henüz favori kanal yok. Kanala basılı tutarak ekleyin."
+                } else {
+                    "Bu kategoride kanal yok."
+                },
+                onPlay = { ch ->
+                    val e = epgMap[ch.id] ?: epgMap[ch.key]
+                    onPlayChannel(
+                        PlaybackArgs(
+                            title = ch.name,
+                            subtitle = e?.now?.title ?: ch.cleanGroup,
+                            isLive = true,
+                            liveChannelId = ch.id
+                        ),
+                        playbackQueue
+                    )
+                },
+                onToggleFavorite = { ch -> scope.launch { app.settings.toggleFavoriteLiveChannel(ch.id) } },
+                firstChannelFocus = firstChannelFocus,
+                modifier = Modifier.fillMaxSize()
+            )
         } else if (selectedGroup == "Favoriler" && filtered.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -408,18 +459,6 @@ fun LiveTvScreen(
                 )
             }
         } else {
-            val playbackQueue = remember(filtered, epgMap) {
-                filtered.map { ch ->
-                    val e = epgMap[ch.id] ?: epgMap[ch.key]
-                    PlaybackArgs(
-                        title = ch.name,
-                        subtitle = e?.now?.title ?: ch.cleanGroup,
-                        isLive = true,
-                        liveChannelId = ch.id
-                    )
-                }
-            }
-
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = if (isTv) 310.dp else 280.dp),
                 contentPadding = PaddingValues(bottom = 28.dp),
